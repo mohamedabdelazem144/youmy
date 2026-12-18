@@ -18,11 +18,11 @@
    وملوش علاقة بالقيم دي.
    ========================================================================== */
 window.YOUMY_FIREBASE = {
-  apiKey: '',            // مثال: 'AIzaSy...'
-  authDomain: '',        // مثال: 'youmy-xxxxx.firebaseapp.com'
-  projectId: '',         // مثال: 'youmy-xxxxx'
-  storageBucket: '',     // مثال: 'youmy-xxxxx.appspot.com'
-  messagingSenderId: '', // مثال: '123456789012'
-  appId: '',             // مثال: '1:123456789012:web:abcdef0123456789'
+  apiKey: 'AIzaSyBOZI4z87iGrbv_NfEx3pYj_wa5ifAr-Eg',
+  authDomain: 'youmy-db4dc.firebaseapp.com',
+  projectId: 'youmy-db4dc',
+  storageBucket: 'youmy-db4dc.firebasestorage.app',
+  messagingSenderId: '393069441884',
+  appId: '1:393069441884:web:25fafecd4debcbb7d84799',
   functionsRegion: 'europe-west1' // منطقة Cloud Functions (وظايف الذكاء الاصطناعي)
 };
