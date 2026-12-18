@@ -10,6 +10,6 @@
    "secret" as not confidential (it ships inside every installed copy).
    ========================================================================== */
 window.YOUMY_GOOGLE = {
-  clientId: '',     // e.g. '123456789012-abc123.apps.googleusercontent.com'
-  clientSecret: ''  // e.g. 'GOCSPX-...'
+  clientId: '393069441884-436jihl9g85kjoq8en7qt6qhabqalvk3.apps.googleusercontent.com',     // e.g. '123456789012-abc123.apps.googleusercontent.com'
+  clientSecret: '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'  // e.g. 'GOCSPX-...'
 };
