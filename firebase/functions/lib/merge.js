@@ -65,7 +65,11 @@ function normalizePayload(body) {
     throw new MergeError(400, 'body must be a JSON object');
   }
   let map;
-  if (typeof body.collection === 'string' && Array.isArray(body.items)) {
+  const TYPE_MAP = { task: 'tasks', expense: 'expenses', note: 'notes', habit: 'habits' };
+  if (typeof body.type === 'string' && TYPE_MAP[body.type]) {
+    const { type, ...item } = body;
+    map = { [TYPE_MAP[type]]: [item] };
+  } else if (typeof body.collection === 'string' && Array.isArray(body.items)) {
     map = { [body.collection]: body.items };
   } else {
     map = body;

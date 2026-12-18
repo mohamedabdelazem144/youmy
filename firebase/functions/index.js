@@ -271,7 +271,7 @@ exports.createAiKey = onCall(callableOpts, async (request) => {
 
 exports.revokeAiKey = onCall(callableOpts, async (request) => {
   const uid = requireAuth(request);
-  const keyId = request.data?.keyId;
+  const keyId = request.data?.keyId || request.data?.id; // app sends {id}
   if (typeof keyId !== 'string' || !/^[a-f0-9]{16}$/.test(keyId)) {
     throw new HttpsError('invalid-argument', 'keyId required');
   }
@@ -297,7 +297,7 @@ exports.listAiKeys = onCall(callableOpts, async (request) => {
     keys: snap.docs.map((d) => {
       const v = d.data();
       return {
-        keyId: d.id, label: v.label || '', scopes: v.scopes || [],
+        id: d.id, keyId: d.id, label: v.label || '', scopes: v.scopes || [],
         createdAt: v.createdAt || null, lastUsedAt: v.lastUsedAt || null,
         revoked: v.revoked === true,
       };
