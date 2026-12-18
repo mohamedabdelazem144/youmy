@@ -121,10 +121,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
+      # GitHub's ubuntu runners already ship the Android SDK; just put its
+      # cmdline-tools on PATH (android-actions/setup-android failed here).
       - name: Install Android SDK 34 + build-tools 34.0.0
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null || true
           sdkmanager "platforms;android-34" "build-tools;34.0.0"
 
