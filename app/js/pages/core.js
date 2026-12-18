@@ -844,11 +844,13 @@
             renderCloud(); renderAi();
           }).catch(function (e) {
             var msg = e && e.message;
+            var code = (e && e.code) || msg || 'unknown';
             cStatus.textContent = '⚠️ ' + (msg === 'not-configured'
               ? Y.L('المزامنة لسه بتتجهز، هتشتغل قريب.', 'Sync is being set up, coming soon.')
               : msg === 'offline'
                 ? Y.L('محتاج نت عشان تسجّل دخولك أول مرة.', 'You need internet for the first sign-in.')
-                : Y.L('معرفتش أكمل تسجيل الدخول، جرّب تاني.', 'Sign-in did not finish, try again.'));
+                : Y.L('معرفتش أكمل تسجيل الدخول، جرّب تاني.', 'Sign-in did not finish, try again.') +
+                  ' (' + code + ')');
           });
         };
         var nowBtn = el.querySelector('#cloudSyncNow');

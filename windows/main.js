@@ -784,8 +784,14 @@ ipcMain.handle("youmy:google-sign-in", async (_event, payload) => {
     });
     if (!tok.json.access_token) {
       log("google: token exchange failed status=" + tok.status + " " + JSON.stringify(tok.json));
-      return { ok: false, error: "token-exchange-failed" };
+      return { ok: false, error: "token-exchange-failed:" + (tok.json.error || tok.status) };
     }
+    // Log the id_token audience (never the token itself): if Firebase
+    // rejects the credential, aud tells us which OAuth client issued it.
+    try {
+      const payload = JSON.parse(Buffer.from(String(tok.json.id_token || "").split(".")[1] || "", "base64").toString("utf8"));
+      log("google: id_token aud=" + (payload.aud || "?") + " iss=" + (payload.iss || "?"));
+    } catch (e) { log("google: id_token payload unreadable"); }
     const info = await httpsGetJson("https://openidconnect.googleapis.com/v1/userinfo", tok.json.access_token);
     const tokens = {
       clientId: clientId,

@@ -384,9 +384,34 @@
       if (hasNativeSignIn()) {
         return bridgeSignIn().then(function (r) {
           if (!r || !r.ok) throw new Error((r && r.error) || 'sign-in-failed');
-          if (!r.idToken) throw new Error('no-id-token');
-          var cred = firebase.auth.GoogleAuthProvider.credential(r.idToken, r.accessToken || null);
-          return auth.signInWithCredential(cred);
+          if (!r.idToken && !r.accessToken) throw new Error('no-id-token');
+          /* The native flow uses a *Desktop* OAuth client, so the Google
+             id_token's audience (aud) is that Desktop client ID — NOT the
+             Web client Firebase Auth has registered for the Google
+             provider. Firebase may therefore reject the id_token with
+             auth/invalid-credential even though Google sign-in itself
+             succeeded. An access-token-only credential has no audience
+             to mismatch: Firebase validates it against Google's userinfo
+             endpoint instead. So: try the id_token first (richest), and
+             on ANY credential rejection retry with access token only. */
+          var attempts = [];
+          if (r.idToken) attempts.push([r.idToken, r.accessToken || null]);
+          if (r.accessToken) attempts.push([null, r.accessToken]);
+          var lastErr = null;
+          return attempts.reduce(function (p, pair) {
+            return p.catch(function (e) {
+              lastErr = e;
+              var cred = firebase.auth.GoogleAuthProvider.credential(pair[0], pair[1]);
+              return auth.signInWithCredential(cred);
+            });
+          }, Promise.reject(new Error('start'))).catch(function (e) {
+            /* Surface the real Firebase error code for diagnosis. */
+            var err = (e && e.code) ? e : (lastErr && lastErr.code ? lastErr : e);
+            if (window.console && console.error) {
+              console.error('Youmy cloud sign-in failed:', err && (err.code || err.message));
+            }
+            throw err;
+          });
         });
       }
       /* Plain browser: Firebase popup flow. */
