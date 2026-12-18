@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">يومي</string>
+    <string name="accessibility_service_label">يومي — وضع التركيز</string>
+    <string name="accessibility_service_description">يستخدمه «يومي» فقط أثناء جلسة تركيز أنت شغّلتها بنفسك، أو عند تجاوز حد يومي أنت حددته، عشان يقفل البرامج اللي اخترتها. لا يقرأ محتوى الشاشة ولا يجمع أي بيانات.</string>
+    <string name="notification_listener_label">يومي — وضع التركيز</string>
+
+    <string name="channel_reminders">تذكيرات يومي</string>
+    <string name="channel_focus">وضع التركيز</string>
+    <string name="action_done">خلصت</string>
+    <string name="action_snooze_hour">أجّلني ساعة</string>
+    <string name="action_snooze_tomorrow">أجّلني لبكره</string>
+
+    <string name="focus_title">وضع التركيز شغّال</string>
+    <string name="focus_remaining">الوقت الباقي</string>
+    <string name="focus_strict">قفل صارم — مش هيتفك غير لما الوقت يخلص. ركّز، إنت قدها 💪</string>
+    <string name="focus_pin_hint">الرقم السري</string>
+    <string name="focus_pin_unlock">إنهاء بالرقم السري</string>
+    <string name="focus_pin_wrong">الرقم السري غلط، جرّب تاني</string>
+    <string name="focus_allowed_note">المسموح دلوقتي: الكاميرا والمكالمات بس، وأي استثناء اخترته قبل القفل.</string>
+    <string name="focus_open_camera">📷 الكاميرا</string>
+    <string name="focus_open_dialer">📞 مكالمة</string>
+    <string name="focus_finished">خلصت جلسة التركيز 🎉</string>
+    <string name="focus_finished_body">أحسنت! تقدر تستخدم تليفونك عادي دلوقتي.</string>
+
+    <string name="limit_title">خلص حدّك اليومي</string>
+    <string name="limit_body">وصلت للحد اليومي اللي إنت حددته لـ %1$s. هيتفتح تاني بعد نص الليل.</string>
+    <string name="limit_home">العودة للشاشة الرئيسية</string>
+
+    <string name="download_saved">اتحفظ في التنزيلات: %1$s</string>
+    <string name="download_failed">معرفتش أحفظ الملف</string>
+    <string name="biometric_title">فتح يومي</string>
+    <string name="biometric_subtitle">استخدم بصمتك لفتح يومي</string>
+    <string name="biometric_cancel">استخدام الرقم السري</string>
+</resources>

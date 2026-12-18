@@ -1,0 +1,61 @@
+{
+  "name": "youmy",
+  "version": "1.2.0",
+  "description": "يومي | Youmy — Mohamed's personal life organizer (Windows wrapper)",
+  "main": "main.js",
+  "author": "Mohamed Abdo",
+  "license": "UNLICENSED",
+  "private": true,
+  "_youmy_update_config": "Auto-update publish target: github.com/mohamedabdelazem144/youmy (owner set 2026-12-18). scripts/copy-app.js generates www/js/update-config.js from publish+version; electron-builder generates resources/app-update.yml; .github/workflows/release.yml publishes releases there. Mohamed only needs to create the public repo 'youmy' and push.",
+  "scripts": {
+    "start": "electron .",
+    "copy-app": "node scripts/copy-app.js",
+    "dist": "npm run copy-app && electron-builder --win nsis --publish never",
+    "dist:nsis": "npm run copy-app && electron-builder --win nsis --publish never",
+    "dist:folder": "npm run copy-app && electron-builder --win dir --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.mohamedabdo.youmy",
+    "productName": "Youmy",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "www/**/*",
+      "package.json"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "mohamedabdelazem144",
+        "repo": "youmy",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Youmy-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "يومي | Youmy",
+      "artifactName": "Youmy-Setup-${version}-${arch}.${ext}"
+    }
+  }
+}

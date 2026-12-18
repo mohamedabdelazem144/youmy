@@ -1,0 +1,10 @@
+# Secrets — never commit. / أسرار — ممنوع رفعها
+service-account*.json
+*-firebase-adminsdk-*.json
+functions/.env
+admin/node_modules/
+
+# Dependencies / build artifacts
+functions/node_modules/
+.firebase/
+*.log

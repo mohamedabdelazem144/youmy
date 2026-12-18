@@ -1,0 +1,1 @@
+{"fieldOverrides":[],"indexes":[{"collectionGroup":"auditLog","fields":[{"fieldPath":"action","order":"ASCENDING"},{"fieldPath":"ts","order":"DESCENDING"}],"queryScope":"COLLECTION"},{"collectionGroup":"aiKeys","fields":[{"fieldPath":"revoked","order":"ASCENDING"},{"fieldPath":"createdAt","order":"DESCENDING"}],"queryScope":"COLLECTION"}]}

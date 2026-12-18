@@ -1,0 +1,1 @@
+{"dependencies":{"firebase-admin":"^12.6.0"},"description":"Local-only admin scripts for Youmy (run with your own service account, never deploy)","engines":{"node":">=18"},"main":"set-admin.js","name":"youmy-admin-tools","private":true}

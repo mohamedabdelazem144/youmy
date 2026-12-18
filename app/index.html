@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="white">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>يومي | Youmy</title>
+<meta name="theme-color" content="#0d9488">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="lock" class="lock hidden"></div>
+<div id="app" class="hidden">
+  <aside id="sideNav"></aside>
+  <div class="mainWrap">
+    <header id="topbar"></header>
+    <main id="page"></main>
+  </div>
+  <nav id="bottomNav"></nav>
+  <button id="quickAdd" aria-label="إضافة سريعة">+</button>
+</div>
+<div id="modalRoot"></div>
+<div id="toastRoot"></div>
+<script src="js/i18n.js"></script>
+<script src="js/store.js"></script>
+<script src="js/google-config.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/cloud-sync.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/pages/core.js"></script>
+<script src="js/pages/pages.js"></script>
+<script src="js/pages/life.js"></script>
+<script src="js/pages/worship.js"></script>
+<script src="js/pages/books.js"></script>
+<script src="js/pages/add.js"></script>
+<script src="js/update-config.js"></script>
+<script src="js/updater.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

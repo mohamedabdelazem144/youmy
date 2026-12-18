@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// ============================================================================
+// Youmy — Cloud Storage rules (attachments, later)
+// قواعد التخزين لمرفقات «يومي» (للمستقبل)
+//
+// Deny everything by default. A signed-in user may read/write ONLY under
+// users/{uid}/** (their own folder), with a per-file size cap and a
+// content-type allowlist. Admin (custom claim) may read any file for
+// support, but never write into a user's folder from a client.
+// الرفض هو الافتراضي. كل مستخدم يقرأ ويكتب في مجلده هو بس، بحد لحجم
+// الملف وأنواع مسموحة. الأدمن يقرأ للدعم فقط، وما يكتبش في مجلد حد.
+// ============================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    // Max 10 MiB per attachment. / أقصى حجم للمرفق الواحد 10 ميجا.
+    function withinSizeLimit() {
+      return request.resource.size < 10 * 1024 * 1024;
+    }
+
+    // Allowlist: images, PDF, plain text, audio. No executables, no HTML
+    // (HTML/SVG can carry scripts — SVG is image/svg+xml and is excluded
+    // on purpose; add it back only with content-disposition safeguards).
+    // الأنواع المسموحة: صور وPDF ونص وصوت. ممنوع التنفيذيات وHTML وSVG.
+    function allowedType() {
+      return request.resource.contentType.matches(
+        'image/(png|jpeg|gif|webp|heic|heif)'
+        + '|application/pdf'
+        + '|text/plain'
+        + '|audio/(mpeg|mp4|ogg|wav|x-m4a)');
+    }
+
+    match /users/{uid}/{allPaths=**} {
+      allow read: if isOwner(uid) || isAdmin();
+      // create/update carry request.resource; delete does not, so it gets
+      // its own rule below (a combined write rule would deny deletes).
+      allow create, update: if isOwner(uid) && withinSizeLimit() && allowedType();
+      allow delete: if isOwner(uid);
+    }
+
+    // Default deny for everything outside users/{uid}/**.
+    // رفض افتراضي لأي حاجة بره مجلد المستخدم.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,145 @@
+# يومي | Youmy — release build (Windows NSIS installer + Android APK)
+# ----------------------------------------------------------------------------
+# How to release:
+#   1. Make sure windows/package.json build.publish[0].owner is the real
+#      GitHub username (not YOUR_GITHUB_USERNAME) — that ONE place feeds
+#      the in-app updater (app-update.yml), www/js/update-config.js and
+#      this workflow's publishing. The windows job below fails fast with a
+#      clear message while the placeholder is still there.
+#   2. Push a version tag, e.g.:  git tag v1.1.0 && git push origin v1.1.0
+#      The tag IS the release version: CI stamps it into
+#      windows/package.json (npm version --no-git-tag-version) before
+#      building, so the app version, installer name, latest.yml and the
+#      generated update-config.js all match the tag even if the committed
+#      package.json version lags behind. (Keep package.json roughly in
+#      sync anyway so local builds report a sensible version. The Android
+#      versionName in android/AndroidManifest.xml is NOT stamped — bump it
+#      by hand when it matters; the APK is installed manually.)
+#   3. This workflow creates the GitHub Release for the tag and attaches:
+#        Youmy-Setup-<version>-x64.exe   NSIS installer (first install)
+#        Youmy-Setup-<version>-x64.exe.blockmap
+#        latest.yml                      what electron-updater polls
+#        Youmy.apk                       Android build (manual install)
+#      releaseType "release" in package.json publish config means the
+#      release is published (not draft) — drafts are invisible to the
+#      updater, so do not change that.
+#
+# Auto-update note: only the NSIS-installed copy self-updates (it is the
+# only target electron-builder writes app-update.yml / latest.yml for).
+# The manually unzipped folder copy (npm run dist:folder) never updates
+# itself; installing the installer exe from a release once switches
+# Mohamed to automatic updates from then on. The installer is unsigned,
+# so Windows SmartScreen may warn on first install ("More info" ->
+# "Run anyway"); updates after that run without that prompt.
+#
+# The android job runs AFTER the windows job (needs:) so both upload to
+# the same release without racing to create it. android/debug.keystore
+# must be committed to the repo: every APK is signed with it, which is
+# what lets a new APK install over the old one. (It is a debug keystore
+# with the standard "android" password, not a secret.)
+
+name: Release Youmy
+
+"on":
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows NSIS installer + latest.yml (GitHub Release)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+
+      - name: Stamp version from tag into windows/package.json
+        working-directory: windows
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "Release version: $VERSION (tag $GITHUB_REF_NAME)"
+          if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.+].*)?$'; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not a version tag like v1.1.0"
+            exit 1
+          fi
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+
+      - name: Fail fast if GitHub owner is still the placeholder
+        working-directory: windows
+        run: |
+          OWNER="$(node -p "require('./package.json').build.publish[0].owner")"
+          echo "publish owner: $OWNER"
+          if [ "$OWNER" = "YOUR_GITHUB_USERNAME" ] || [ -z "$OWNER" ]; then
+            echo "::error::Set build.publish[0].owner in windows/package.json to the real GitHub username before releasing (it is the one place that configures auto-update + publishing)."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        working-directory: windows
+        run: npm ci
+
+      - name: Copy web core + generate update-config.js
+        working-directory: windows
+        run: npm run copy-app
+
+      - name: Build NSIS installer and publish to GitHub Release
+        working-directory: windows
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Unsigned build: never try to discover a signing identity.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win nsis --publish always
+
+      - name: Show built artifacts (exe + blockmap + latest.yml)
+        working-directory: windows
+        run: ls -lh dist/
+
+  android:
+    name: Android APK (attached to the same release)
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34 + build-tools 34.0.0
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build Youmy.apk (android/build.sh)
+        run: |
+          # build.sh reads JAVA_HOME (exported by setup-java) and
+          # ANDROID_SDK / ANDROID_HOME; point it at the runner SDK.
+          export ANDROID_SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_SDK=$ANDROID_SDK"
+          bash android/build.sh
+          ls -lh android/Youmy.apk
+
+      - name: Attach Youmy.apk to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: android/Youmy.apk
+          fail_on_unmatched_files: true

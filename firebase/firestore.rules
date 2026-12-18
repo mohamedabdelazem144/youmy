@@ -1,0 +1,170 @@
+rules_version = '2';
+
+// ============================================================================
+// Youmy — Firestore Security Rules
+// قواعد أمان Firestore لتطبيق «يومي»
+//
+// Security model / نموذج الأمان:
+//  - Every signed-in user can read/write ONLY their own subtree
+//    users/{uid}/** where uid == request.auth.uid. Nobody else's data.
+//    كل مستخدم مسجّل يقدر يقرأ ويكتب بياناته هو بس، ومحدش يقدر يوصل لبيانات غيره.
+//  - The owner/admin (custom claim admin == true, set ONLY from a local
+//    script with a service account — never from the app) can READ across
+//    users for support, and write ONLY to admin collections.
+//    الأدمن (محمد) يقدر يقرأ بيانات أي مستخدم للدعم الفني، ويكتب فقط في
+//    مجموعات الأدمن. صلاحية الأدمن بتتفعّل من سكربت محلي بمفتاح خدمة،
+//    ومستحيل أي مستخدم يفعّلها لنفسه من التطبيق.
+//  - aiKeys metadata + auditLog are READ-ONLY for the client. They are
+//    written only by Cloud Functions (Admin SDK bypasses these rules).
+//    بيانات مفاتيح الذكاء الاصطناعي وسجل التدقيق: العميل يقرأ فقط،
+//    والكتابة من Cloud Functions بس.
+//  - aiKeySecrets (key hashes) and aiRateLimits: NO client access at all.
+//    هاشات المفاتيح وعدادات الحد: ممنوع الوصول من العميل نهائيًا.
+//  - Everything else is denied by default. / أي حاجة تانية مرفوضة افتراضيًا.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- Helpers / دوال مساعدة -------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Admin = custom claim set server-side only (see admin/set-admin.js).
+    // الأدمن = claim بيتحط من السيرفر بس، مش من التطبيق.
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+
+    // The synced state document: users/{uid}/state/main
+    // مستند الحالة المتزامنة: قاعدة بيانات التطبيق كلها كنص JSON واحد.
+    //  - keys must be exactly {data, updatedAt} (subset + both present)
+    //  - data is a JSON string, < 900,000 chars (Firestore hard limit is
+    //    1 MiB per document; Arabic text is 2 bytes/char in UTF-8, so a
+    //    near-cap Arabic-heavy DB may hit the 1 MiB limit first — the
+    //    client must warn before that, see README "Limits").
+    //  - updatedAt is a number (epoch ms), not absurdly in the future
+    //    (max +5 minutes clock skew). Old values are allowed so a device
+    //    that was offline for days can still sync; last-write-wins is
+    //    decided by the client comparing updatedAt.
+    function isValidState() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['data', 'updatedAt'])
+        && d.keys().hasAll(['data', 'updatedAt'])
+        && d.data is string
+        && d.data.size() > 1
+        && d.data.size() < 900000
+        && d.updatedAt is number
+        && d.updatedAt > 0
+        && d.updatedAt < request.time.toMillis() + 5 * 60 * 1000;
+    }
+
+    // Optional profile doc users/{uid}. Strict key allowlist so a user can
+    // never write privileged fields (admin / role / plan / premium) into
+    // their own document. NOTE: email/displayName here are client-written
+    // display copies only — admin tooling reads the real values from
+    // Firebase Auth, never from this doc.
+    // مستند البروفايل الاختياري: مفاتيح محددة بس، عشان محدش يكتب لنفسه
+    // صلاحيات. الإيميل هنا نسخة للعرض فقط، والحقيقي من Firebase Auth.
+    function isValidProfile() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(
+               ['displayName', 'email', 'photoURL', 'createdAt', 'lastSeenAt'])
+        && (!('displayName' in d) || (d.displayName is string && d.displayName.size() <= 120))
+        && (!('email' in d)       || (d.email is string && d.email.size() <= 254))
+        && (!('photoURL' in d)    || (d.photoURL is string && d.photoURL.size() <= 2048))
+        && (!('createdAt' in d)   || d.createdAt is number)
+        && (!('lastSeenAt' in d)  || d.lastSeenAt is number);
+    }
+
+    // ---- Per-user subtree / بيانات كل مستخدم ------------------------------
+
+    match /users/{uid} {
+      // Owner reads own profile; admin reads any (support).
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update: if isOwner(uid) && isValidProfile();
+      allow delete: if isOwner(uid);
+
+      // The one synced state document. Only doc id "main" may exist.
+      // مستند المزامنة الوحيد المسموح اسمه main.
+      match /state/{docId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create, update: if isOwner(uid) && docId == 'main' && isValidState();
+        allow delete: if isOwner(uid) && docId == 'main';
+      }
+
+      // AI key METADATA only ({label, scopes, createdAt, lastUsedAt,
+      // revoked}) — the secret hash lives in aiKeySecrets (below), which
+      // no client can touch. Client read-only; Cloud Functions write.
+      // بيانات المفتاح الوصفية فقط، من غير الهاش. قراءة فقط للعميل.
+      match /aiKeys/{keyId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false;
+      }
+
+      // Audit log of AI-key / account actions. Client read-only (own log);
+      // written only by Cloud Functions. Never contains secrets or state
+      // content (enforced in functions/lib/audit.js).
+      // سجل التدقيق: العميل يقرأ سجله هو بس، والكتابة من السيرفر فقط.
+      match /auditLog/{logId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false;
+      }
+
+      // Read-only catch-all so the owner/admin can read any future own
+      // subcollection, WITHOUT granting write. (In Firestore rules any
+      // matching allow wins, so a generic write allow here would silently
+      // override the aiKeys/auditLog write-denies above — that is why
+      // writes are granted only in the specific matches, never here.)
+      // قراءة فقط لأي مجموعة فرعية مستقبلية — من غير كتابة، عشان ما
+      // نلغيش منع الكتابة اللي فوق بالغلط.
+      match /{document=**} {
+        allow read: if isOwner(uid) || isAdmin();
+      }
+    }
+
+    // ---- Server-only collections / مجموعات السيرفر فقط --------------------
+
+    // AI key secrets: {uid, hash, salt, scopes, revoked}.
+    // NO client access whatsoever — not even the owner, not even admin
+    // via the client SDK. Only Cloud Functions (Admin SDK) read/write it.
+    // أسرار المفاتيح: ممنوع وصول العميل نهائيًا، حتى صاحب الحساب والأدمن.
+    match /aiKeySecrets/{keyId} {
+      allow read, write: if false;
+    }
+
+    // Per-key rate-limit counters. Server-only.
+    // عدادات حد الاستخدام: للسيرفر فقط.
+    match /aiRateLimits/{keyId} {
+      allow read, write: if false;
+    }
+
+    // ---- Admin collections / مجموعات الأدمن --------------------------------
+    // The ONLY place an admin may write from a client (e.g. announcements,
+    // app config). Admin can never write into a user's data from a client;
+    // support fixes to user data go through Cloud Functions / console.
+    // المكان الوحيد اللي الأدمن يكتب فيه من العميل. الأدمن ما يقدرش يكتب
+    // في بيانات أي مستخدم من التطبيق.
+    match /admin/{document=**} {
+      allow read, write: if isAdmin();
+    }
+
+    // Admin action audit (written by Cloud Functions only, admin reads).
+    // سجل أعمال الأدمن: الكتابة من السيرفر، والقراءة للأدمن بس.
+    match /adminAudit/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // ---- Default deny / الرفض الافتراضي ------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
