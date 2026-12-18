@@ -11,5 +11,5 @@
    ========================================================================== */
 window.YOUMY_GOOGLE = {
   clientId: '393069441884-436jihl9g85kjoq8en7qt6qhabqalvk3.apps.googleusercontent.com',     // e.g. '123456789012-abc123.apps.googleusercontent.com'
-  clientSecret: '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'  // e.g. 'GOCSPX-...'
+  clientSecret: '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'  // e.g. 'GOCSPX-...'
 };
