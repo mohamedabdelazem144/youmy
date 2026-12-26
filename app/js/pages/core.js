@@ -169,6 +169,9 @@
         { k: 'reminder', label: Y.L('التذكير', 'Reminder'), type: 'select', value: remVal, options: Y.reminderOptions() },
         { k: 'reminderCustom', label: Y.L('تذكير مخصص — قبلها بكام دقيقة؟', 'Custom reminder — minutes before'), type: 'number',
           value: remVal === 'custom' ? task.reminderMin : 45, min: 0 },
+        { k: 'reminders', label: Y.L('تنبيهات متعددة — قبلها بكام دقيقة مفصولة بفاصلة (مثال: 20,10)', 'Multiple reminders — minutes before, comma separated (e.g. 20,10)'), value: (task.reminders && task.reminders.length ? task.reminders.join(',') : (task.reminderMin == null ? '' : task.reminderMin)) },
+        { k: 'repeatWeekly', label: Y.L('بيتكرر كل أسبوع (انت تختار لكل معاد)', 'Repeats weekly (your choice per appointment)'), type: 'checkbox', value: !!task.repeatWeekly },
+        { k: 'alarm', label: Y.L('منبه زي منبه التليفون', 'Phone-like alarm'), type: 'checkbox', value: !!task.alarm },
         { k: 'placeId', label: Y.L('المكان (اختياري)', 'Place (optional)'), type: 'select', value: task.placeId || '',
           options: [{ v: '', l: '—' }].concat(db().places.map(function (p) { return { v: p.id, l: p.name }; })) },
         { k: 'notes', label: Y.t('notesLbl'), type: 'textarea', value: task.notes || '' }
@@ -183,8 +186,13 @@
           title: v.title, kind: v.kind, date: v.date, time: v.time,
           durationMin: v.durationMin || 60, priority: v.priority, notes: v.notes,
           placeId: v.placeId || null,
-          reminderMin: v.reminder === '' ? null : (v.reminder === 'custom' ? v.reminderCustom : parseInt(v.reminder, 10))
+          reminderMin: v.reminder === '' ? null : (v.reminder === 'custom' ? v.reminderCustom : parseInt(v.reminder, 10)),
+          repeatWeekly: !!v.repeatWeekly, alarm: !!v.alarm
         };
+        data.reminders = String(v.reminders || '').split(/[,،]/).map(function (x) { return parseInt(x, 10); })
+          .filter(function (x) { return !isNaN(x) && x >= 0; });
+        if (!data.reminders.length && data.reminderMin != null) data.reminders = [data.reminderMin];
+        if (data.reminders.length) data.reminderMin = data.reminders[0];
         var conflict = Y.findConflict(data, task.id);
         var commit = function () {
           if (task.id) Object.assign(task, data);
@@ -579,7 +587,7 @@
         '<button class="btn" id="saveTimes" style="margin-top:14px">' + Y.t('save') + '</button> ' +
         '<button class="btn ghost" id="testNotif">' + Y.L('جرّب إشعار', 'Test notification') + '</button></div>';
       el.querySelector('#saveTimes').onclick = function () {
-        s.morningTime = el.querySelector('#mTime').value || '08:00';
+        s.morningTime = el.querySelector('#mTime').value || '10:00';
         s.eveningTime = el.querySelector('#eTime').value || '22:00';
         Y.save(); Y.toast(Y.t('saved')); Y.rerender();
       };
@@ -634,7 +642,7 @@
         '<div class="grid c3">' +
         '<div class="card stat"><div class="num">' + pct + '%</div><div class="lbl">' + Y.L('إنجاز المهام', 'Task completion') + ' (' + doneTasks.length + '/' + weekTasks.length + ')</div></div>' +
         '<div class="card stat"><div class="num">' + prayers + '/35</div><div class="lbl">' + Y.L('صلوات الأسبوع', 'Prayers this week') + '</div></div>' +
-        '<div class="card stat"><div class="num">' + top3Done + '/' + top3Total + '</div><div class="lbl">' + Y.L('نجاح أهم 3', 'Top-3 success') + '</div></div></div>' +
+        '<div class="card stat"><div class="num">' + (Object.values(studyBySubject).reduce(function(a,b){return a+b;},0)/60).toFixed(1) + '</div><div class="lbl">' + Y.L('ساعات مذاكرة الأسبوع', 'Study hours this week') + '</div></div></div>' +
         '<div class="card"><h3>📚 ' + Y.L('ساعات المذاكرة لكل مادة', 'Study hours per subject') + '</h3>' +
         bars(studyBySubject, function (m) { return (m / 60).toFixed(1) + Y.L('س', 'h'); }) + '</div>' +
         '<div class="card"><h3>💰 ' + Y.L('مصاريف الأسبوع: ', 'Week expenses: ') + Y.fmtMoney(expTotal) + '</h3>' +
@@ -757,7 +765,7 @@
       el.querySelector('#changePin').onclick = function () { Y.changePinFlow(); };
       el.querySelector('#lockNow').onclick = function () { Y.lockApp(); };
       el.querySelector('#saveNotif').onclick = function () {
-        s.morningTime = el.querySelector('#mTime').value || '08:00';
+        s.morningTime = el.querySelector('#mTime').value || '10:00';
         s.eveningTime = el.querySelector('#eTime').value || '22:00';
         s.prayerNotify = el.querySelector('#prayerNotify').checked;
         s.adhan = el.querySelector('#adhan').checked;

@@ -2,29 +2,17 @@ package com.mohamedabdo.youmy;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
-import android.provider.Settings;
 import android.util.Log;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -32,37 +20,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * In-app auto-update from GitHub Releases (no external dependencies).
+ * Update check against GitHub Releases (no external dependencies).
  *
- * Flow: checkForUpdates() returns immediately with a JSON status string;
- * a background thread asks api.github.com for the latest release, compares
- * its tag with the installed versionName, and — if newer and the release
- * carries an .apk asset — offers «نزّل وثبّت» in an Arabic dialog. Accepting
- * downloads the APK to cacheDir/updates/Youmy.apk (via a .part file, with
- * progress + cancel) and hands it to the system installer through
- * YoumyFileProvider. If "install unknown apps" is not granted yet, the user
- * is sent to that Settings screen first; on return (MainActivity.onResume
- * -> onActivityResume) the download starts automatically.
+ * v1.3.0: Youmy no longer downloads or installs the APK itself (that
+ * needed the sensitive REQUEST_INSTALL_PACKAGES permission). It only
+ * checks whether a newer release exists and, if the user accepts,
+ * opens the release's APK download (or the release page when there is
+ * no .apk asset) in the browser. The user then opens the downloaded
+ * file and installs it himself, like any APK.
  *
  * silent=true (startup check): no toast/dialog unless an update is
- * actually available. silent=false (manual, from settings): also reports
- * "up to date" and errors.
+ * actually available. silent=false (manual, from settings): also
+ * reports "up to date" and errors.
  */
 final class YoumyUpdater {
 
     private static final String TAG = "YoumyUpdater";
     private static final String PLACEHOLDER_OWNER = "YOUR_GITHUB_USERNAME";
-    private static final String APK_MIME = "application/vnd.android.package-archive";
-    /** How long a "waiting for install permission" download stays armed. */
-    private static final long PENDING_TTL_MS = 10 * 60 * 1000L;
 
     private static final AtomicBoolean checking = new AtomicBoolean(false);
-    private static final AtomicBoolean downloading = new AtomicBoolean(false);
-
-    // Download armed while the user is in the unknown-sources Settings.
-    private static String pendingUrl;
-    private static String pendingVersion;
-    private static long pendingAtMs;
 
     private YoumyUpdater() {}
 
@@ -73,7 +49,7 @@ final class YoumyUpdater {
     /**
      * Returns a JSON string immediately: {"status":"checking"} or
      * {"status":"not-configured"}. Everything else happens async with
-     * native dialog/toast (the web core only sees this first status).
+     * a native dialog/toast (the web core only sees this first status).
      */
     static String checkForUpdates(final Activity activity, String owner,
                                   String repo, final boolean silent) {
@@ -127,7 +103,7 @@ final class YoumyUpdater {
             }
             return;
         }
-        String body = readAll(conn.getInputStream());
+        String body = readAll(conn);
         conn.disconnect();
 
         JSONObject release = new JSONObject(body);
@@ -144,18 +120,18 @@ final class YoumyUpdater {
             return;
         }
 
-        String apkUrl = findApkAssetUrl(release.optJSONArray("assets"));
-        if (apkUrl == null) {
-            Log.w(TAG, "release " + latest + " has no .apk asset");
-            if (!silent) {
-                toast(activity, "فيه تحديث جديد (" + latest
-                        + ") بس ملف التثبيت مش موجود في الإصدار");
-            }
-            return;
+        // Prefer the direct APK download; fall back to the release page
+        // so the user can still get the update from the browser.
+        String downloadUrl = findApkAssetUrl(release.optJSONArray("assets"));
+        if (downloadUrl == null) {
+            downloadUrl = release.optString("html_url", "").trim();
         }
-
+        if (downloadUrl.isEmpty()) {
+            downloadUrl = "https://github.com/" + owner + "/" + repo
+                    + "/releases/latest";
+        }
         final String notes = release.optString("body", "").trim();
-        showUpdateDialog(activity, current, latest, notes, apkUrl);
+        showUpdateDialog(activity, current, latest, notes, downloadUrl);
     }
 
     /** Prefers an asset named Youmy.apk, else the first *.apk asset. */
@@ -238,19 +214,20 @@ final class YoumyUpdater {
     }
 
     // ------------------------------------------------------------------
-    // Dialogs (UI thread)
+    // Dialog + browser hand-off (UI thread)
     // ------------------------------------------------------------------
 
     private static void showUpdateDialog(final Activity activity,
                                          final String current,
                                          final String latest,
                                          final String notes,
-                                         final String apkUrl) {
+                                         final String downloadUrl) {
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
                 if (!usable(activity)) return;
                 String message = "نسخة " + latest + " متاحة (نسختك الحالية "
-                        + current + "). تنزّلها وتثبّتها دلوقتي؟";
+                        + current + "). هيفتح المتصفح لتنزيل ملف التثبيت "
+                        + "من GitHub، وبعد ما ينزّل افتحه وثبّته بنفسك.";
                 if (!notes.isEmpty()) {
                     String shortNotes = notes.length() > 300
                             ? notes.substring(0, 300).trim() + "…" : notes;
@@ -259,11 +236,11 @@ final class YoumyUpdater {
                 new AlertDialog.Builder(activity)
                         .setTitle("فيه تحديث جديد")
                         .setMessage(message)
-                        .setPositiveButton("نزّل وثبّت",
+                        .setPositiveButton("افتح صفحة التنزيل",
                                 new DialogInterface.OnClickListener() {
                                     @Override public void onClick(
                                             DialogInterface d, int w) {
-                                        startInstallFlow(activity, apkUrl, latest);
+                                        openInBrowser(activity, downloadUrl);
                                     }
                                 })
                         .setNegativeButton("بعدين", null)
@@ -272,259 +249,23 @@ final class YoumyUpdater {
         });
     }
 
-    /** Permission first (Android 8+), then download, then installer. */
-    private static void startInstallFlow(final Activity activity,
-                                         final String apkUrl,
-                                         final String version) {
-        if (canInstall(activity)) {
-            downloadAndInstall(activity, apkUrl, version);
-            return;
-        }
-        // Arm the download; onActivityResume() fires it once permission
-        // is granted and the user comes back from Settings.
-        pendingUrl = apkUrl;
-        pendingVersion = version;
-        pendingAtMs = System.currentTimeMillis();
-        new AlertDialog.Builder(activity)
-                .setTitle("محتاج إذن التثبيت")
-                .setMessage("عشان يومي يثبّت التحديث بنفسه، فعّل «السماح "
-                        + "بتثبيت التطبيقات» ليومي في الشاشة اللي هتفتح، "
-                        + "وبعدين ارجع هنا وهيبدأ التنزيل على طول.")
-                .setPositiveButton("افتح الإعدادات",
-                        new DialogInterface.OnClickListener() {
-                            @Override public void onClick(
-                                    DialogInterface d, int w) {
-                                openUnknownSourcesSettings(activity);
-                            }
-                        })
-                .setNegativeButton("إلغاء",
-                        new DialogInterface.OnClickListener() {
-                            @Override public void onClick(
-                                    DialogInterface d, int w) {
-                                pendingUrl = null;
-                                pendingVersion = null;
-                            }
-                        })
-                .show();
-    }
-
-    private static boolean canInstall(Context ctx) {
-        return Build.VERSION.SDK_INT < 26
-                || ctx.getPackageManager().canRequestPackageInstalls();
-    }
-
-    private static void openUnknownSourcesSettings(Activity activity) {
+    private static void openInBrowser(Activity activity, String url) {
         try {
-            Intent intent = new Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + activity.getPackageName()));
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
             activity.startActivity(intent);
         } catch (Exception e) {
-            try {
-                activity.startActivity(new Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
-            } catch (Exception e2) {
-                try {
-                    activity.startActivity(
-                            new Intent(Settings.ACTION_SETTINGS));
-                } catch (Exception ignored) {}
-            }
+            Log.w(TAG, "could not open update download in browser", e);
+            toast(activity, "معرفتش أفتح المتصفح — نزّل التحديث من GitHub بنفسك");
         }
-    }
-
-    /**
-     * Called from MainActivity.onResume(): if a download was armed while
-     * the user granted the install permission, start it now.
-     */
-    static void onActivityResume(final Activity activity) {
-        if (pendingUrl == null) return;
-        if (System.currentTimeMillis() - pendingAtMs > PENDING_TTL_MS) {
-            pendingUrl = null;
-            pendingVersion = null;
-            return;
-        }
-        if (!canInstall(activity)) return; // still not granted; stay armed
-        final String url = pendingUrl;
-        final String version = pendingVersion;
-        pendingUrl = null;
-        pendingVersion = null;
-        // Small delay so the WebView/activity is fully in front first.
-        activity.getWindow().getDecorView().postDelayed(new Runnable() {
-            @Override public void run() {
-                if (usable(activity)) downloadAndInstall(activity, url, version);
-            }
-        }, 400);
-    }
-
-    // ------------------------------------------------------------------
-    // Download + install
-    // ------------------------------------------------------------------
-
-    private static void downloadAndInstall(final Activity activity,
-                                           final String apkUrl,
-                                           final String version) {
-        if (!downloading.compareAndSet(false, true)) {
-            toast(activity, "التحديث بينزّل بالفعل…");
-            return;
-        }
-        final boolean[] cancelled = new boolean[]{false};
-        final HttpURLConnection[] activeConn = new HttpURLConnection[1];
-
-        final ProgressBar bar = new ProgressBar(
-                activity, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        bar.setIndeterminate(true);
-        final TextView label = new TextView(activity);
-        label.setText("بينزّل نسخة " + version + "…");
-        LinearLayout layout = new LinearLayout(activity);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * activity.getResources()
-                .getDisplayMetrics().density);
-        layout.setPadding(pad, pad / 2, pad, 0);
-        layout.addView(label, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        layout.addView(bar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("تحديث يومي")
-                .setView(layout)
-                .setCancelable(false)
-                .setNegativeButton("إلغاء", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        cancelled[0] = true;
-                        HttpURLConnection c = activeConn[0];
-                        if (c != null) c.disconnect();
-                    }
-                })
-                .create();
-        dialog.show();
-
-        new Thread(new Runnable() {
-            @Override public void run() {
-                File apk = null;
-                try {
-                    apk = downloadApk(activity, apkUrl, cancelled,
-                            activeConn, bar, label);
-                } catch (Exception e) {
-                    Log.w(TAG, "update download failed", e);
-                } finally {
-                    downloading.set(false);
-                    dismiss(activity, dialog);
-                }
-                if (cancelled[0]) {
-                    toast(activity, "اتلغى تنزيل التحديث");
-                } else if (apk == null) {
-                    toast(activity, "معرفتش أنزّل التحديث — اتأكد من النت وحاول تاني");
-                } else {
-                    installApk(activity, apk);
-                }
-            }
-        }, "youmy-update-download").start();
-    }
-
-    /** Downloads to cacheDir/updates/Youmy.apk (via .part); null on failure. */
-    private static File downloadApk(Activity activity, String apkUrl,
-                                    boolean[] cancelled,
-                                    HttpURLConnection[] activeConn,
-                                    final ProgressBar bar,
-                                    final TextView label) throws Exception {
-        File dir = new File(activity.getCacheDir(), "updates");
-        if (!dir.exists() && !dir.mkdirs()) return null;
-        File part = new File(dir, "Youmy.apk.part");
-        File apk = new File(dir, "Youmy.apk");
-
-        HttpURLConnection conn = openFollowingRedirects(
-                apkUrl, currentVersion(activity));
-        activeConn[0] = conn;
-        try {
-            if (conn.getResponseCode() != 200) {
-                Log.w(TAG, "APK download -> HTTP " + conn.getResponseCode());
-                return null;
-            }
-            long total = conn.getContentLengthLong();
-            long done = 0;
-            int lastPercent = -1;
-            byte[] buffer = new byte[64 * 1024];
-            try (InputStream in = conn.getInputStream();
-                 FileOutputStream out = new FileOutputStream(part)) {
-                int n;
-                while ((n = in.read(buffer)) != -1) {
-                    if (cancelled[0]) {
-                        out.close();
-                        part.delete();
-                        return null;
-                    }
-                    out.write(buffer, 0, n);
-                    done += n;
-                    if (total > 0) {
-                        int percent = (int) (done * 100 / total);
-                        if (percent != lastPercent) {
-                            lastPercent = percent;
-                            updateProgress(activity, bar, label, percent);
-                        }
-                    }
-                }
-            }
-            if (cancelled[0] || done == 0) {
-                part.delete();
-                return null;
-            }
-            // Sanity: must be a real APK of this same app before installing.
-            PackageInfo info = activity.getPackageManager()
-                    .getPackageArchiveInfo(part.getAbsolutePath(), 0);
-            if (info == null
-                    || !activity.getPackageName().equals(info.packageName)) {
-                Log.w(TAG, "downloaded file is not a Youmy APK: "
-                        + (info == null ? "unparseable" : info.packageName));
-                part.delete();
-                return null;
-            }
-            if (apk.exists() && !apk.delete()) {
-                Log.w(TAG, "could not replace previous update APK");
-            }
-            if (!part.renameTo(apk)) {
-                part.delete();
-                return null;
-            }
-            Log.i(TAG, "update APK ready: " + apk.length() + " bytes, version "
-                    + info.versionName);
-            return apk;
-        } finally {
-            activeConn[0] = null;
-            conn.disconnect();
-        }
-    }
-
-    private static void installApk(final Activity activity, File apk) {
-        activity.runOnUiThread(new Runnable() {
-            @Override public void run() {
-                if (!usable(activity)) return;
-                try {
-                    Uri uri = YoumyFileProvider.uriForUpdateApk();
-                    Intent intent = new Intent(Intent.ACTION_VIEW);
-                    intent.setDataAndType(uri, APK_MIME);
-                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    // ClipData carries the grant to the installer on OEMs
-                    // that ignore the flag alone.
-                    intent.setClipData(ClipData.newRawUri("", uri));
-                    activity.startActivity(intent);
-                } catch (Exception e) {
-                    Log.w(TAG, "could not open installer", e);
-                    toast(activity, "الملف نزّل بس معرفتش أفتح المثبّت");
-                }
-            }
-        });
     }
 
     // ------------------------------------------------------------------
     // HTTP + UI helpers
     // ------------------------------------------------------------------
 
-    /** GET connection, manually following up to 5 redirects (GitHub asset
-     *  URLs redirect to S3). Caller reads the body / disconnects. */
+    /** GET connection, manually following up to 5 redirects. Caller
+     *  reads the body / disconnects. */
     private static HttpURLConnection openFollowingRedirects(
             String url, String version) throws Exception {
         String current = url;
@@ -553,10 +294,11 @@ final class YoumyUpdater {
         throw new IllegalStateException("too many redirects for " + url);
     }
 
-    private static String readAll(InputStream in) throws Exception {
+    private static String readAll(HttpURLConnection conn) throws Exception {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                new InputStreamReader(conn.getInputStream(),
+                        StandardCharsets.UTF_8))) {
             char[] buffer = new char[8192];
             int n;
             while ((n = reader.read(buffer)) != -1) sb.append(buffer, 0, n);
@@ -574,30 +316,6 @@ final class YoumyUpdater {
         activity.runOnUiThread(new Runnable() {
             @Override public void run() {
                 Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    private static void updateProgress(final Activity activity,
-                                       final ProgressBar bar,
-                                       final TextView label,
-                                       final int percent) {
-        activity.runOnUiThread(new Runnable() {
-            @Override public void run() {
-                bar.setIndeterminate(false);
-                bar.setProgress(percent);
-                label.setText("بينزّل التحديث… " + percent + "٪");
-            }
-        });
-    }
-
-    private static void dismiss(final Activity activity,
-                                final AlertDialog dialog) {
-        activity.runOnUiThread(new Runnable() {
-            @Override public void run() {
-                try {
-                    dialog.dismiss();
-                } catch (Exception ignored) {}
             }
         });
     }

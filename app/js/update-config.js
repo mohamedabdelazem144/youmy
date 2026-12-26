@@ -7,5 +7,5 @@
 window.YOUMY_UPDATE = {
   owner: 'mohamedabdelazem144', /* ← اسمك على GitHub (يتغير من package.json) */
   repo: 'youmy',
-  version: '1.2.0'
+  version: '1.3.0'
 };

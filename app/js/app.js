@@ -193,6 +193,47 @@
     input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
     m.querySelector('#pinCancel').onclick = Y.closeModal;
   };
+  Y.verifyVaultPin = function (pin) {
+    var st = db().settings;
+    if (!st.vaultPinHash) return Y.verifyPin(pin);
+    return hashPin(pin, st.vaultPinSalt).then(function (h) { return h === st.vaultPinHash; });
+  };
+  Y.verifyVaultPinPrompt = function (onOk) {
+    var st = db().settings;
+    if (!st.vaultPinHash && !st.pinHash) { onOk(); return; }
+    var m = Y.modal('<h2>🔐 ' + Y.L('رقم الخزنة السري', 'Vault PIN') + '</h2>' +
+      '<input id="pinInput" type="password" inputmode="numeric" autocomplete="off" style="font-size:22px;text-align:center;letter-spacing:6px">' +
+      '<div class="row" style="margin-top:14px"><button class="btn" id="pinOk">' + Y.L('تأكيد', 'Confirm') + '</button>' +
+      '<button class="btn ghost" id="pinCancel">' + Y.t('cancel') + '</button></div>');
+    var input = m.querySelector('#pinInput');
+    setTimeout(function () { input.focus(); }, 60);
+    function go() {
+      Y.verifyVaultPin(input.value).then(function (ok) {
+        if (ok) { Y.closeModal(); onOk(); }
+        else { Y.toast(Y.L('الرقم السري غلط', 'Wrong PIN')); input.value = ''; }
+      });
+    }
+    m.querySelector('#pinOk').onclick = go;
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+    m.querySelector('#pinCancel').onclick = Y.closeModal;
+  };
+  Y.changeVaultPinFlow = function () {
+    Y.form({ title: Y.L('رقم سري للخزنة لوحدها', 'Vault-only PIN'),
+      note: Y.L('رقم مختلف عن رقم البرنامج، للخزنة بس.', 'Different from the app PIN, vault only.'),
+      fields: [
+        { k: 'pin', label: Y.L('رقم الخزنة الجديد (4+ أرقام)', 'New vault PIN (4+ digits)'), type: 'password', required: true },
+        { k: 'pin2', label: Y.L('تأكيد الرقم', 'Confirm PIN'), type: 'password', required: true }
+      ], onSubmit: function (v) {
+        if (!/^\d{4,}$/.test(v.pin)) { Y.toast(Y.L('لازم 4 أرقام على الأقل', 'At least 4 digits')); return false; }
+        if (v.pin !== v.pin2) { Y.toast(Y.L('الرقمين مش زي بعض', 'PINs do not match')); return false; }
+        var st = db().settings;
+        st.vaultPinSalt = Y.uid();
+        hashPin(v.pin, st.vaultPinSalt).then(function (h) {
+          st.vaultPinHash = h; Y.save();
+          Y.toast(Y.L('اتعمل رقم الخزنة ✓', 'Vault PIN set ✓'));
+        });
+      } });
+  };
   Y.changePinFlow = function () {
     Y.verifyPinPrompt(function () {
       Y.form({ title: Y.L('رقم سري جديد', 'New PIN'), fields: [
@@ -209,7 +250,7 @@
   };
 
   /* ---------- navigation ---------- */
-  var NAV = ['home', 'tasks', 'calendar', 'pages', 'expenses', 'habits', 'health', 'worship',
+  var NAV = ['home', 'tasks', 'days', 'calendar', 'pages', 'expenses', 'habits', 'health', 'worship',
     'notes', 'shopping', 'occasions', 'books', 'languages', 'links', 'places', 'vault',
     'focus', 'report', 'summaries', 'settings'];
   var BOTTOM = ['home', 'tasks', 'calendar', 'worship'];
@@ -288,15 +329,59 @@
   }
   Y.scheduleAll = function () {
     var s = db().settings, today = Y.todayStr(), now = Date.now();
-    /* tasks */
+    /* tasks: multiple reminders, weekly repeats, alarm, action buttons */
     db().tasks.forEach(function (t) {
-      if (t.done || !t.date || t.reminderMin == null) return;
-      var when = at(t.date, t.time || '09:00') - t.reminderMin * 60000;
-      if (when > now && when - now < 30 * 86400000) {
-        Y.notifyAt('task-' + t.id, '⏰ ' + t.title,
-          (t.time ? Y.fmtTime(t.time) + ' · ' : '') + Y.fmtDate(t.date), when);
+      if (!t.date) return;
+      var rems = Y.taskReminders ? Y.taskReminders(t)
+        : (t.reminderMin == null ? [] : [t.reminderMin]);
+      if (!rems.length && !t.alarm) return;
+      var occDates = [t.date];
+      if (t.repeatWeekly) {
+        occDates = [];
+        for (var w = 0; w < 5; w++) occDates.push(Y.addDays(t.date, 7 * w));
+        /* also next occurrences from today even if start date passed */
+        var d0 = t.date;
+        while (d0 < today) d0 = Y.addDays(d0, 7);
+        for (var w2 = 0; w2 < 5; w2++) {
+          var od = Y.addDays(d0, 7 * w2);
+          if (occDates.indexOf(od) < 0) occDates.push(od);
+        }
       }
+      occDates.forEach(function (occ) {
+        var doneOcc = t.repeatWeekly
+          ? (t.doneDates || []).indexOf(occ) >= 0 : t.done;
+        if (doneOcc) return;
+        rems.forEach(function (r, ri) {
+          var when = at(occ, t.time || '09:00') - r * 60000;
+          if (when > now && when - now < 30 * 86400000) {
+            Y.notifyAtEx('task-' + t.id + '-' + occ + '-' + ri,
+              '⏰ ' + t.title,
+              (t.time ? Y.fmtTime(t.time) + ' · ' : '') + Y.fmtDate(occ),
+              when, { actions: Y.notifActions ? Y.notifActions() : [],
+                alarm: !!t.alarm && r === 0, page: 'day', taskId: t.id, occDate: occ });
+          }
+        });
+        if (t.alarm && t.time) {
+          var aw = at(occ, t.time);
+          if (aw > now && aw - now < 30 * 86400000) {
+            Y.notifyAtEx('alarm-' + t.id + '-' + occ, '⏰ ' + t.title,
+              Y.L('المنبه بيرن', 'Alarm ringing'), aw,
+              { actions: Y.notifActions ? Y.notifActions() : [], alarm: true,
+                page: 'day', taskId: t.id, occDate: occ });
+          }
+        }
+      });
     });
+    /* errands reminder: opens shopping page */
+    if (s.errands && s.errands.notify && Y.errandsNotifBody) {
+      [today, Y.addDays(today, 1)].forEach(function (d) {
+        var body = Y.errandsNotifBody();
+        if (!body) return;
+        var when = at(d, s.errands.time || '17:00');
+        if (when > now) Y.notifyAtEx('errands-' + d, '🧺 ' + Y.L('مشاويرك', 'Your errands'),
+          body, when, { page: 'shopping' });
+      });
+    }
     /* habits: today + tomorrow at remind time */
     db().habits.forEach(function (h) {
       if (!h.remindTime) return;

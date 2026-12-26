@@ -1,15 +1,11 @@
 package com.mohamedabdo.youmy;
 
 import android.Manifest;
-import android.app.AppOpsManager;
-import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -19,17 +15,10 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
 
 /**
  * The «YoumyNative» JavascriptInterface exposed to the web core.
@@ -56,29 +45,51 @@ public class YoumyNativeBridge {
     @JavascriptInterface
     public boolean scheduleNotification(String id, String title, String body, long epochMs) {
         if (id == null || id.isEmpty()) return false;
-        FocusState.scheduleReminder(ctx(), id, title, body, epochMs);
+        ReminderState.scheduleReminder(ctx(), id, title, body, epochMs);
         return true;
+    }
+
+    /**
+     * Extended reminder. actionsJson: [{id,label,action}, ...] with
+     * action in done|snooze60|snoozeTomorrow|custom (max 3 buttons;
+     * "[]" = none). alarm=true posts on the loud alarm channel
+     * (alarm sound + long vibration; no full-screen intent).
+     * Tapping the notification, or a custom button, opens the app and
+     * records a pending action carrying openPage for the web core.
+     * Returns false (nothing scheduled) on invalid actionsJson.
+     */
+    @JavascriptInterface
+    public boolean scheduleNotificationEx(String id, String title, String body,
+                                          long epochMs, String actionsJson,
+                                          boolean alarm, String openPage) {
+        if (id == null || id.isEmpty()) return false;
+        return ReminderState.scheduleReminderEx(
+                ctx(), id, title, body, epochMs, actionsJson, alarm, openPage);
     }
 
     @JavascriptInterface
     public void cancelNotification(String id) {
-        if (id != null) FocusState.cancelReminder(ctx(), id);
+        if (id != null) ReminderState.cancelReminder(ctx(), id);
     }
 
     /**
-     * JSON array of notification-button actions since the last call, e.g.
-     * [{"id":"task1","action":"done","at":1730000000000},
-     *  {"id":"task2","action":"snooze_hour","at":...,"newEpochMs":...}]
-     * Reading clears the list.
+     * JSON array of notification actions since the last call, e.g.
+     * [{"id":"task1","taskId":"task1","action":"done","at":1730000000000},
+     *  {"id":"task2","taskId":"task2","action":"snooze60","actionId":"later",
+     *   "page":"shopping","openPage":"shopping","at":...,"newEpochMs":...},
+     *  {"id":"task3","taskId":"task3","action":"open","page":"errands",...}]
+     * Legacy buttons keep snooze_hour / snooze_tomorrow. A plain tap
+     * records action "open" and a custom button records "custom", both
+     * with the page to show. Reading clears the list.
      */
     @JavascriptInterface
     public String getPendingActions() {
-        return FocusState.getAndClearPendingActions(ctx());
+        return ReminderState.getAndClearPendingActions(ctx());
     }
 
     @JavascriptInterface
     public boolean hasExactAlarmPermission() {
-        return FocusState.canScheduleExact(ctx());
+        return ReminderState.canScheduleExact(ctx());
     }
 
     @JavascriptInterface
@@ -99,110 +110,6 @@ public class YoumyNativeBridge {
     @JavascriptInterface
     public void requestNotificationPermission() {
         activity.requestNotificationPermission();
-    }
-
-    // ------------------------------------------------------------------
-    // Focus mode
-    // ------------------------------------------------------------------
-
-    /**
-     * json: {mode:'apps'|'phone', packages:[], exceptions:[], minutes,
-     *        strict:boolean, pinHash:'<sha256 hex of PIN>'}
-     * Phone mode shows the lock screen immediately; apps mode leaves Youmy
-     * usable and only intercepts the chosen apps.
-     */
-    @JavascriptInterface
-    public boolean startFocus(final String json) {
-        boolean ok = FocusState.startSession(ctx(), json);
-        if (ok && "phone".equals(FocusState.mode(ctx()))) {
-            activity.runOnUiThread(new Runnable() {
-                @Override public void run() { FocusState.launchLock(ctx(), null); }
-            });
-        }
-        return ok;
-    }
-
-    /**
-     * Ends the session only when that cannot bypass the lock Mohamed
-     * chose: strict sessions and PIN sessions refuse here (PIN sessions
-     * end via stopFocusWithPin or the lock screen's PIN pad).
-     */
-    @JavascriptInterface
-    public boolean stopFocus() {
-        if (!FocusState.isSessionActive(ctx())) return true;
-        if (FocusState.isStrict(ctx()) || FocusState.hasPin(ctx())) return false;
-        FocusState.clearSession(ctx());
-        return true;
-    }
-
-    @JavascriptInterface
-    public boolean stopFocusWithPin(String pin) {
-        if (!FocusState.isSessionActive(ctx())) return true;
-        if (FocusState.isStrict(ctx())) return false;
-        if (!FocusState.verifyPin(ctx(), pin)) return false;
-        FocusState.clearSession(ctx());
-        return true;
-    }
-
-    /** {"active":bool,"mode":...,"endEpochMs":...,"remainingMs":...,...} */
-    @JavascriptInterface
-    public String getFocusState() {
-        return FocusState.sessionStateJson(ctx());
-    }
-
-    /** JSON [{name,pkg,system}] of launchable apps (Youmy excluded). */
-    @JavascriptInterface
-    public String getInstalledApps() {
-        try {
-            PackageManager pm = ctx().getPackageManager();
-            Intent main = new Intent(Intent.ACTION_MAIN);
-            main.addCategory(Intent.CATEGORY_LAUNCHER);
-            List<ResolveInfo> resolved = pm.queryIntentActivities(main, 0);
-            Set<String> seen = new HashSet<>();
-            List<JSONObject> apps = new ArrayList<>();
-            for (ResolveInfo ri : resolved) {
-                if (ri.activityInfo == null) continue;
-                String pkg = ri.activityInfo.packageName;
-                if (pkg.equals(ctx().getPackageName()) || !seen.add(pkg)) continue;
-                JSONObject o = new JSONObject();
-                o.put("name", ri.loadLabel(pm).toString());
-                o.put("pkg", pkg);
-                o.put("system", (ri.activityInfo.applicationInfo.flags
-                        & ApplicationInfo.FLAG_SYSTEM) != 0);
-                apps.add(o);
-            }
-            Collections.sort(apps, new java.util.Comparator<JSONObject>() {
-                @Override public int compare(JSONObject a, JSONObject b) {
-                    return a.optString("name").compareToIgnoreCase(b.optString("name"));
-                }
-            });
-            JSONArray arr = new JSONArray();
-            for (JSONObject o : apps) arr.put(o);
-            return arr.toString();
-        } catch (Exception e) {
-            return "[]";
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Daily limits
-    // ------------------------------------------------------------------
-
-    /** [{package,minutes}] or {pkg:minutes}; empty clears. His choices only. */
-    @JavascriptInterface
-    public boolean setDailyLimits(String json) {
-        return FocusState.setDailyLimits(ctx(), json);
-    }
-
-    @JavascriptInterface
-    public String getDailyLimits() {
-        return FocusState.dailyLimitsJson(ctx());
-    }
-
-    /** {pkg: minutesUsedToday} — needs usage access, else {}. */
-    @JavascriptInterface
-    public String getUsageToday() {
-        return FocusState.usageTodayJson(ctx());
     }
 
     // ------------------------------------------------------------------
@@ -318,113 +225,6 @@ public class YoumyNativeBridge {
     }
 
     // ------------------------------------------------------------------
-    // Permission guide (web UI explains, native opens the right screen)
-    // ------------------------------------------------------------------
-
-    /** Opens the first/most important guide step; prefer the specific
-     *  open*Settings() methods below from each guide step. */
-    @JavascriptInterface
-    public void requestPermissionsGuide() {
-        openAccessibilitySettings();
-    }
-
-    @JavascriptInterface
-    public void openAccessibilitySettings() {
-        openSettings(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-    }
-
-    @JavascriptInterface
-    public void openNotificationAccessSettings() {
-        openSettings(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-    }
-
-    @JavascriptInterface
-    public void openUsageAccessSettings() {
-        openSettings(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-    }
-
-    @JavascriptInterface
-    public void openOverlaySettings() {
-        if (Build.VERSION.SDK_INT >= 23) {
-            openSettings(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    Uri.parse("package:" + ctx().getPackageName())));
-        }
-    }
-
-    @JavascriptInterface
-    public void openBatterySettings() {
-        final Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:" + ctx().getPackageName()));
-        activity.runOnUiThread(new Runnable() {
-            @Override public void run() {
-            try {
-                activity.startActivity(i);
-            } catch (Exception e) {
-                openSettings(new Intent(
-                        Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            }
-            }
-        });
-    }
-
-    @JavascriptInterface
-    public boolean isAccessibilityEnabled() {
-        try {
-            String enabled = Settings.Secure.getString(
-                    ctx().getContentResolver(),
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (enabled == null) return false;
-            ComponentName mine = new ComponentName(
-                    ctx(), FocusAccessibilityService.class);
-            for (String part : enabled.split(":")) {
-                ComponentName cn = ComponentName.unflattenFromString(part);
-                if (mine.equals(cn)) return true;
-            }
-            return false;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    @JavascriptInterface
-    public boolean isNotificationListenerEnabled() {
-        try {
-            String enabled = Settings.Secure.getString(
-                    ctx().getContentResolver(), "enabled_notification_listeners");
-            if (enabled == null) return false;
-            ComponentName mine = new ComponentName(
-                    ctx(), FocusNotificationListenerService.class);
-            for (String part : enabled.split(":")) {
-                ComponentName cn = ComponentName.unflattenFromString(part);
-                if (mine.equals(cn)) return true;
-            }
-            return false;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    @JavascriptInterface
-    public boolean hasUsageAccess() {
-        try {
-            AppOpsManager appOps = (AppOpsManager)
-                    ctx().getSystemService(Context.APP_OPS_SERVICE);
-            if (appOps == null) return false;
-            int mode = appOps.checkOpNoThrow(
-                    AppOpsManager.OPSTR_GET_USAGE_STATS,
-                    android.os.Process.myUid(), ctx().getPackageName());
-            return mode == AppOpsManager.MODE_ALLOWED;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    @JavascriptInterface
-    public boolean hasOverlayPermission() {
-        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(ctx());
-    }
-
-    // ------------------------------------------------------------------
     // Misc
     // ------------------------------------------------------------------
 
@@ -448,7 +248,8 @@ public class YoumyNativeBridge {
      * Auto-update from GitHub Releases (see YoumyUpdater). Returns a JSON
      * string immediately: {"status":"checking"} or
      * {"status":"not-configured"} (empty/placeholder owner). The rest is
-     * async native UI: Arabic update dialog, download progress, installer.
+     * async native UI: Arabic update dialog that opens the GitHub
+     * download in the browser (Youmy never installs APKs itself).
      * silent=true (startup): nothing shown unless an update is available;
      * silent=false (manual): also toasts «انت على أحدث نسخة ✓» / errors.
      */

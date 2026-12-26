@@ -2,8 +2,14 @@
 
 Native Android shell (pure Java, no Gradle/Kotlin) around the Youmy web
 core in `../app/`, plus the native powers a web page cannot have:
-exact-alarm reminders with action buttons, focus-mode app blocking,
-daily app limits, fingerprint unlock, and saving exports to Downloads.
+exact-alarm reminders/alarms with action buttons, fingerprint unlock,
+and saving exports to Downloads.
+
+v1.3.0 removed the focus-lock (accessibility service, notification
+listener, daily limits/usage stats, overlay, battery exemption) and
+self-installing updates (`REQUEST_INSTALL_PACKAGES`) so the APK needs
+no sensitive permissions and installs easily. Updates now open the
+GitHub download in the browser; the user installs the file himself.
 
 - Package: `com.mohamedabdo.youmy` · Label: «يومي» · minSdk 26 · targetSdk 34
 - Output: `Youmy.apk` in this folder (debug-signed, see below)
@@ -40,10 +46,10 @@ Notes for maintainers:
 ## Installing on Mohamed's phone
 
 Copy `Youmy.apk` to the phone and open it (allow "install unknown apps"
-for the file manager/browser when Android asks). It is a personal
-sideloaded app, not a Play Store build — among other things it declares
-`QUERY_ALL_PACKAGES`, which Play restricts, but which focus mode needs
-to list and block his apps.
+for the file manager/browser when Android asks — that is Android's
+normal sideload prompt for the app opening the file, not a permission
+Youmy itself holds). It is a personal sideloaded app, not a Play Store
+build.
 
 ## First-run permission guide (web UI drives, native opens screens)
 
@@ -57,22 +63,6 @@ In order of importance:
    `USE_EXACT_ALARM` is deliberately not declared: Android 14 auto-grants
    it only to alarm-clock/calendar apps, and declaring it can block the
    `SCHEDULE_EXACT_ALARM` route.
-3. **Accessibility** («يومي — وضع التركيز») — required for focus blocking
-   and daily limits. `isAccessibilityEnabled()` /
-   `openAccessibilitySettings()`. The service only watches window-state
-   changes (`canRetrieveWindowContent=false`); it never reads screen
-   content.
-4. **Notification access** — required to silence blocked apps'
-   notifications during a session. `isNotificationListenerEnabled()` /
-   `openNotificationAccessSettings()`.
-5. **Usage access** — required for daily limits.
-   `hasUsageAccess()` / `openUsageAccessSettings()`.
-6. **Display over other apps** (optional, recommended) — helps the lock
-   screen reliably come to the front on Android 10+.
-   `hasOverlayPermission()` / `openOverlaySettings()`.
-7. **Battery optimization exemption** (optional, recommended on
-   Xiaomi/Samsung/etc.) — `openBatterySettings()`.
-
 Camera, microphone and location are requested in context when the web
 core uses them (photo add, voice, prayer times/qibla).
 
@@ -86,67 +76,42 @@ in a desktop browser.
 
 ```js
 YoumyNative.scheduleNotification(id /*string*/, title, body, epochMs) // -> bool
+YoumyNative.scheduleNotificationEx(id, title, body, epochMs,
+  actionsJson,   // JSON [{id,label,action}], action in
+                 // done|snooze60|snoozeTomorrow|custom; max 3 buttons,
+                 // "[]" = none; invalid JSON -> false, nothing scheduled
+  alarm,         // bool: loud alarm channel (see below)
+  openPage)      // string: page to open when tapped ("" = none)
+  // -> bool
 YoumyNative.cancelNotification(id)
 YoumyNative.getPendingActions() // -> JSON string, reading clears it:
-// [{"id":"task1","action":"done","at":1730000000000},
-//  {"id":"task2","action":"snooze_hour","at":...,"newEpochMs":...},
-//  {"id":"task3","action":"snooze_tomorrow","at":...,"newEpochMs":...}]
+// [{"id":"task1","taskId":"task1","action":"done","at":1730000000000},
+//  {"id":"task2","taskId":"task2","action":"snooze_hour","at":...,"newEpochMs":...},
+//  {"id":"task3","taskId":"task3","action":"snooze60","actionId":"later",
+//   "page":"shopping","openPage":"shopping","at":...,"newEpochMs":...},
+//  {"id":"task4","taskId":"task4","action":"open","page":"errands","at":...}]
 ```
 
-Notifications carry «خلصت» / «أجّلني ساعة» / «أجّلني لبكره» buttons.
-Snoozing reschedules natively (+1h / tomorrow same time) and records a
-pending action; the web core should poll `getPendingActions()` on load
-and on `window.__youmyOnResume` (called by native whenever the app
-returns to the foreground) and reconcile its own data (mark done, move
-the reminder time). Reminders survive reboot (stored + re-armed by
-`BootReceiver`).
+Legacy `scheduleNotification` notifications carry «خلصت» / «أجّلني ساعة» /
+«أجّلني لبكره» buttons and keep the `snooze_hour` / `snooze_tomorrow`
+pending-action names. `scheduleNotificationEx` buttons use the caller's
+labels and the `snooze60` / `snoozeTomorrow` names; `done` cancels the
+reminder, snoozes re-arm it natively (+1h / tomorrow same time, keeping
+buttons/alarm/page), and a `custom` button opens the app and records
+`action:"custom"` with its `actionId` and page. Tapping the notification
+itself opens the app and records `action:"open"` with `page`/`openPage`
+when an openPage was given. The web core should poll
+`getPendingActions()` on load and on `window.__youmyOnResume` (called by
+native whenever the app returns to the foreground) and reconcile its own
+data (mark done, move the reminder time, show the page). Reminders
+survive reboot (stored + re-armed by `BootReceiver`).
 
-### Focus mode
-
-```js
-YoumyNative.getInstalledApps() // -> JSON [{name, pkg, system}]
-YoumyNative.startFocus(JSON.stringify({
-  mode: 'apps' | 'phone',   // block chosen apps, or whole phone
-  packages: ['com.x'],      // apps mode: what to block
-  exceptions: ['com.y'],    // phone mode: extra apps allowed this time
-  minutes: 45,
-  strict: true,             // true = cannot end early at all
-  pinHash: '<sha256 hex>'   // PIN mode: lowercase SHA-256 hex of the PIN
-})) // -> bool
-YoumyNative.getFocusState() // -> JSON {active, mode, endEpochMs, remainingMs, strict, packages, exceptions}
-YoumyNative.stopFocus()          // -> bool; REFUSES for strict/PIN sessions
-YoumyNative.stopFocusWithPin(pin) // -> bool; PIN sessions only, never strict
-```
-
-Behaviour:
-
-- Phone mode shows the native lock screen immediately; apps mode leaves
-  Youmy usable and intercepts only the chosen apps.
-- Always allowed, in every mode: camera, dialer/telecom/in-call UI
-  (answering and dialling calls), emergency, clock/alarms, the
-  keyboard, system UI, and Youmy itself — plus the session's
-  `exceptions`, which also get launch buttons on the lock screen.
-- Blocked apps' notifications are cancelled as they arrive during the
-  session (calls, alarms and ongoing notifications are never touched).
-- Strict sessions cannot be ended early by any route in the app —
-  that is the point; choose it before starting. PIN sessions end from
-  the lock screen's PIN pad or `stopFocusWithPin`.
-- The session end is alarmed (finished notification) and also checked
-  on every accessibility event; it survives reboot.
-
-### Daily limits (only ones Mohamed sets)
-
-```js
-YoumyNative.setDailyLimits(JSON.stringify([{package:'com.x', minutes:60}]))
-// also accepts {pkg: minutes}; [] or {} clears all
-YoumyNative.getDailyLimits()  // -> JSON {pkg: minutes}
-YoumyNative.getUsageToday()   // -> JSON {pkg: minutesUsedToday} (needs usage access)
-```
-
-When today's foreground time reaches the limit, the app is blocked
-until midnight (lock screen explains and counts down). Checked on
-accessibility events and by a 15-minute alarm chain. Nothing is limited
-unless he set it.
+`alarm=true` posts on a high-importance channel with the system alarm
+sound (alarm audio stream) and a long vibration pattern. There is
+deliberately **no full-screen intent**: that needs the sensitive
+`USE_FULL_SCREEN_INTENT` permission (restricted on Android 14+), so an
+"alarm" is a loud heads-up notification, not a ringing alarm-clock
+screen, and it does not bypass Do Not Disturb.
 
 ### Everything else
 
@@ -160,12 +125,6 @@ YoumyNative.downloadFile(name, base64, mime)      // -> bool; saves to Downloads
                                                   // (data: prefix tolerated)
 YoumyNative.hasExactAlarmPermission() / openExactAlarmSettings()
 YoumyNative.hasNotificationPermission() / requestNotificationPermission()
-YoumyNative.isAccessibilityEnabled() / openAccessibilitySettings()
-YoumyNative.isNotificationListenerEnabled() / openNotificationAccessSettings()
-YoumyNative.hasUsageAccess() / openUsageAccessSettings()
-YoumyNative.hasOverlayPermission() / openOverlaySettings()
-YoumyNative.openBatterySettings()
-YoumyNative.requestPermissionsGuide()  // opens accessibility settings (step 1)
 YoumyNative.getAppVersion() / YoumyNative.toast(message)
 YoumyNative.checkForUpdates(owner, repo, silent)  // -> JSON string now:
                                                   // {"status":"checking"} or
@@ -174,8 +133,11 @@ YoumyNative.checkForUpdates(owner, repo, silent)  // -> JSON string now:
                                                   // Async native UI after that:
                                                   // GitHub latest release ->
                                                   // Arabic «فيه تحديث جديد»
-                                                  // dialog -> APK download
-                                                  // w/ progress -> installer.
+                                                  // dialog -> opens the
+                                                  // GitHub APK download (or
+                                                  // release page) in the
+                                                  // browser; Youmy never
+                                                  // installs APKs itself.
                                                   // silent=true: nothing shown
                                                   // unless update available;
                                                   // silent=false also toasts
@@ -196,19 +158,13 @@ going to their apps, and the back button walking web history.
 ## Honest limitations
 
 - **Not tested on a real device** (built and verified statically:
-  `apksigner verify`, `aapt2 dump badging`). First install on Mohamed's
-  phone is the real test — especially focus blocking.
-- Focus blocking is best-effort, like Detox/Stay Focused: a determined
-  user can disable the accessibility service in Settings, force-stop
-  Youmy, or reboot into safe mode. Strict mode removes every in-app
-  exit, not Android's own escape hatches.
+  `apksigner verify`, `aapt2 dump badging` / `dump permissions`). First
+  install on Mohamed's phone is the real test — especially alarm
+  loudness, exact-alarm behaviour, and OEM battery killing.
 - Some OEM skins (Xiaomi/MIUI, Samsung, Oppo…) aggressively kill
-  background services or require extra toggles (autostart, "allow
-  background activity", lock-in-recents). The battery-exemption step
-  helps; if blocking stops working, check those OEM settings first.
-- Daily-limit usage figures come from `UsageStatsManager` daily
-  buckets, which Android updates in batches — enforcement can lag a
-  few minutes behind the exact limit.
+  background apps; if reminders stop arriving, check the OEM autostart /
+  battery settings for Youmy first. (No battery-exemption permission is
+  declared anymore, by design.)
 - Without the exact-alarm permission, reminders use inexact alarms and
   can arrive minutes late; without notification permission they cannot
   show at all.

@@ -6,20 +6,15 @@ import android.content.Intent;
 
 /**
  * Alarms do not survive a reboot (or an app update / clock change), so
- * re-arm everything from stored state: reminders, the focus-session end,
- * and the daily-limit check chain. An already-expired session is cleared.
+ * re-arm every stored future reminder. Also clears any focus-lock
+ * state left over from a pre-1.3.0 build.
  */
 public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        FocusState.ensureChannels(context);
-        FocusState.rescheduleAllReminders(context);
-        if (FocusState.isSessionActive(context)) {
-            FocusState.scheduleFocusEndAlarm(context, FocusState.sessionEndMs(context));
-        } else {
-            FocusState.clearSession(context);
-        }
-        FocusState.scheduleLimitCheckAlarm(context);
+        ReminderState.cleanupLegacyLockState(context);
+        ReminderState.ensureChannels(context);
+        ReminderState.rescheduleAllReminders(context);
     }
 }

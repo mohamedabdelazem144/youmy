@@ -481,7 +481,7 @@
           '<p>' + Y.L('الخزنة مقفولة — دخّل الرقم السري عشان تفتحها', 'Vault is locked — enter your PIN to open it') + '</p>' +
           '<button class="btn" id="unlockVault">' + Y.L('افتح الخزنة', 'Unlock vault') + '</button></div>';
         el.querySelector('#unlockVault').onclick = function () {
-          Y.verifyPinPrompt(function () { Y._vaultUnlocked = true; Y.rerender(); });
+          (Y.verifyVaultPinPrompt || Y.verifyPinPrompt)(function () { Y._vaultUnlocked = true; Y.rerender(); });
         };
         return;
       }
@@ -490,7 +490,8 @@
         '<p class="sub">' + Y.L('بطاقة، كارنيه جامعة، أوراق مهمة — محفوظة على جهازك ومقفولة برقمك السري', 'ID, university card, important papers — on your device, behind your PIN') + '</p>' +
         '<div class="row" style="margin-bottom:14px"><label class="btn" style="margin:0">+ ' + Y.L('ضيف مستند', 'Add document') +
         '<input type="file" id="vaultInput" multiple accept="image/*,.pdf,.doc,.docx" style="display:none"></label>' +
-        '<button class="btn ghost" id="lockVault">🔒 ' + Y.L('اقفل الخزنة', 'Lock vault') + '</button></div>' +
+        '<button class="btn ghost" id="lockVault">🔒 ' + Y.L('اقفل الخزنة', 'Lock vault') + '</button>' +
+        '<button class="btn ghost" id="vaultPinBtn">🔑 ' + Y.L('رقم سري للخزنة لوحدها', 'Vault-only PIN') + '</button></div>' +
         '<div class="grid c2" id="vaultGrid">' + (files.length ? files.map(function (f) {
           return '<div class="card" style="margin:0"><div data-thumb="' + f.id + '"></div>' +
             '<div class="title" style="font-weight:700;margin-top:8px">' + Y.esc(f.name) + '</div>' +
@@ -500,6 +501,7 @@
             '<button class="btn ghost small" data-del="' + f.id + '">🗑️</button></div></div>';
         }).join('') : '<div class="card">' + Y.empty('🗄️', Y.L('الخزنة فاضية — ضيف صورة بطاقتك أو كارنيه الجامعة', 'Vault is empty — add your ID or university card')) + '</div>') + '</div>';
       el.querySelector('#lockVault').onclick = function () { Y._vaultUnlocked = false; Y.rerender(); };
+      el.querySelector('#vaultPinBtn').onclick = function () { if (Y.changeVaultPinFlow) Y.changeVaultPinFlow(); };
       el.querySelector('#vaultInput').onchange = function (e) {
         Promise.all(Array.prototype.slice.call(e.target.files).map(function (f) {
           return Y.attachFile(f, 'vault', 'vault');

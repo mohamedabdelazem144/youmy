@@ -148,12 +148,19 @@
       '<label class="btn ghost small" style="margin:0">' + Y.L('+ إرفاق ملف', '+ Attach file') +
       '<input type="file" multiple style="display:none"></label></div>' +
       (files.length ? files.map(function (f) {
-        return '<div class="item"><span style="font-size:20px">📄</span><div class="grow"><div class="title">' + Y.esc(f.name) + '</div>' +
+        return '<div class="item"><span style="font-size:20px" data-thumb="' + f.id + '">📄</span><div class="grow"><div class="title">' + Y.esc(f.name) + '</div>' +
           '<div class="muted">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</div></div>' +
           '<button class="iconBtn" data-open="' + f.id + '" title="فتح">👁️</button>' +
           '<button class="iconBtn" data-dl="' + f.id + '" title="تنزيل">⬇️</button>' +
           '<button class="iconBtn" data-del="' + f.id + '" title="حذف">🗑️</button></div>';
       }).join('') : '<p class="muted">' + Y.L('مفيش ملفات مرفقة. تقدر ترفق أي نوع ملف (PDF، Word، صور…).', 'No attachments. Any file type works (PDF, Word, images…).') + '</p>');
+    files.forEach(function (f) {
+      if (!/^image\//.test(f.mime)) return;
+      Y.fileGet(f.id).then(function (blob) {
+        var box = container.querySelector('[data-thumb="' + f.id + '"]');
+        if (blob && box) box.innerHTML = '<img class="attachThumb" src="' + URL.createObjectURL(blob) + '" alt="">';
+      });
+    });
     var input = container.querySelector('input[type=file]');
     input.onchange = function () {
       var list = Array.prototype.slice.call(input.files);

@@ -78,6 +78,7 @@
         var data = { title: v.title, kind: 'task', date: v.date, time: v.time,
           durationMin: 60, priority: v.priority, notes: '', placeId: null,
           reminderMin: v.reminder === '' ? null : parseInt(v.reminder, 10) };
+        data.reminders = data.reminderMin == null ? [] : [data.reminderMin];
         var conflict = Y.findConflict(data, null);
         if (conflict && conflict.suggestion) {
           Y.toast(Y.L('⚠️ تعارض مع «' + conflict.task.title + '» — أقرب وقت فاضي ' + Y.fmtTime(conflict.suggestion),
@@ -211,7 +212,7 @@
           db().tasks.push({ id: Y.uid(), title: title, kind: 'task',
             date: draftBox.querySelector('[data-draft-date="' + i + '"]').value || Y.todayStr(),
             time: draftBox.querySelector('[data-draft-time="' + i + '"]').value || '',
-            durationMin: 60, priority: 'med', notes: '', placeId: null, reminderMin: 30,
+            durationMin: 60, priority: 'med', notes: '', placeId: null, reminderMin: 30, reminders: [30], repeatWeekly: false, alarm: false,
             done: false, created: Date.now() });
           saved++;
         });

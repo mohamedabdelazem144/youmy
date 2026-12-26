@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.app.NotificationManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -56,7 +57,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        FocusState.ensureChannels(this);
+        ReminderState.cleanupLegacyLockState(this);
+        ReminderState.ensureChannels(this);
+        // Record a notification tap/custom button before the web core
+        // loads, so its first getPendingActions() poll sees the page.
+        handleNotificationIntent(getIntent());
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0B1026);
@@ -78,8 +83,6 @@ public class MainActivity extends Activity {
 
         requestNotificationPermission();
         requestLegacyStorageIfNeeded();
-        // Re-arm the daily-limit check chain in case it ever lapsed.
-        FocusState.scheduleLimitCheckAlarm(this);
     }
 
     private void configureWebView(WebView view) {
@@ -556,11 +559,45 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Notification tap/custom button while Youmy was already open:
+        // record it; onResume's __youmyOnResume lets the web core poll.
+        handleNotificationIntent(intent);
+    }
+
+    /**
+     * A notification tap (action "open") or custom button (action
+     * "custom") arrives here with the page to show. Store it as a
+     * pending action for getPendingActions(), dismiss the
+     * notification, and strip the extras so a rotation/restore does
+     * not record it twice. A plain tap with no page records nothing
+     * (legacy behaviour); a custom button always records.
+     */
+    private void handleNotificationIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getStringExtra(ReminderState.EXTRA_PENDING_ACTION);
+        if (action == null) return;
+        String taskId = intent.getStringExtra(ReminderState.EXTRA_TASK_ID);
+        String page = intent.getStringExtra(ReminderState.EXTRA_OPEN_PAGE);
+        String actionId = intent.getStringExtra(ReminderState.EXTRA_ACTION_ID);
+        intent.removeExtra(ReminderState.EXTRA_PENDING_ACTION);
+        intent.removeExtra(ReminderState.EXTRA_TASK_ID);
+        intent.removeExtra(ReminderState.EXTRA_OPEN_PAGE);
+        intent.removeExtra(ReminderState.EXTRA_ACTION_ID);
+        if (taskId == null) return;
+        NotificationManager nm = (NotificationManager)
+                getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(ReminderState.notificationId(taskId));
+        if ("custom".equals(action) || (page != null && !page.isEmpty())) {
+            ReminderState.addPendingAction(this, taskId, action, actionId, page, 0);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
-        // If an update download was waiting on the "install unknown apps"
-        // permission, start it now that the user is back from Settings.
-        YoumyUpdater.onActivityResume(this);
         if (webView != null) {
             webView.onResume();
             // Let the web core refresh (e.g. poll getPendingActions()).

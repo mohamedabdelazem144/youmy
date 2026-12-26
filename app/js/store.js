@@ -21,7 +21,7 @@
       settings: {
         theme: localStorage.getItem('youmy_theme') || 'white',
         pinHash: null, pinSalt: null,
-        morningTime: '08:00', eveningTime: '22:00',
+        morningTime: '10:00', eveningTime: '22:00',
         calendarType: 'gregorian',
         expenseLimit: { amount: 0, period: 'monthly' },
         expenseCategories: ['أكل', 'مواصلات', 'جامعة', 'خروج', 'تسوق', 'فواتير', 'أخرى'],
@@ -31,7 +31,9 @@
         waterGoal: 8, waterIntervalMin: 120, waterRemind: false,
         wird: { amount: 5, unit: 'pages', time: '06:00', remind: false },
         ramadan: { suhoor: true, iftar: true, taraweeh: false, taraweehTime: '20:30' },
-        study: { studyMin: 25, breakMin: 5 },
+        study: { studyMin: 25, breakMin: 5, label: 'مذاكرة', breakActivity: 'quran', breakCustom: '' },
+        notifButtons: [], errands: { notify: true, time: '17:00', show: 'count' },
+        backup: { enabled: true, time: '02:00', lastDate: '' }, vaultPinHash: null, vaultPinSalt: null,
         focusLimits: [],
         autoUpdate: true,
         lockFingerprint: true, lockFace: false
@@ -39,7 +41,7 @@
       tasks: [], expenses: [], debts: [], subs: [], habits: [],
       sleep: [], water: {}, exercise: [], occasions: [], shopping: [],
       notes: [], links: [], places: [], books: [], files: [],
-      studySessions: [], prayerLog: {}, fasting: {}, top3: {},
+      studySessions: [], prayerLog: {}, fasting: {}, top3: {}, healthPlan: null, backups: [],
       quranPos: { surah: 1, ayah: 1 }, quranBookmark: null, wirdLog: {},
       tasbeehTargets: [
         { id: Y.uid(), text: 'أستغفر الله', target: 100 },
@@ -161,6 +163,20 @@
     var delay = epochMs - Date.now();
     if (delay > 2147483000) return; /* setTimeout ceiling; rescheduled on next open */
     webTimers[id] = setTimeout(function () { Y.showNotification(title, body, id); }, delay);
+  };
+  /* extended: action buttons / alarm / open-page (native if available) */
+  Y.notifyAtEx = function (id, title, body, epochMs, opts) {
+    opts = opts || {};
+    if (epochMs <= Date.now()) return;
+    var n = Y.native();
+    if (n && n.scheduleNotificationEx) {
+      try {
+        n.scheduleNotificationEx(String(id), title, body, epochMs,
+          JSON.stringify(opts.actions || []), !!opts.alarm, opts.page || '');
+        return;
+      } catch (e) {}
+    }
+    Y.notifyAt(id, title, body, epochMs);
   };
   Y.cancelNotify = function (id) {
     var n = Y.native();

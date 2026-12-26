@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.mohamedabdo.youmy"
-    android:versionCode="5"
-    android:versionName="1.2.6">
+    android:versionCode="6"
+    android:versionName="1.3.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
-    <!-- Reminders -->
+    <!-- Reminders / alarms. v1.3.0 deliberately declares NO sensitive
+         lock/install permissions (no accessibility service, no
+         notification listener, no QUERY_ALL_PACKAGES, no usage stats,
+         no overlay, no REQUEST_INSTALL_PACKAGES, no battery-optimization
+         exemption, no full-screen intent) so the APK installs easily.
+         Updates open the GitHub download in the browser instead. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- USE_EXACT_ALARM is deliberately NOT declared: on Android 14 it is
@@ -15,19 +20,6 @@
          and fall back to inexact alarms if the user declines. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
-
-    <!-- Focus mode / daily limits -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission"
-        xmlns:tools="http://schemas.android.com/tools" />
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
-        tools:ignore="ProtectedPermissions"
-        xmlns:tools="http://schemas.android.com/tools" />
-    <!-- Optional but recommended: lets the focus lock screen reliably come
-         to the front over a blocked app on Android 10+. User grants it from
-         the in-app guide; the app works without it on most devices. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Web core features: sync, camera/mic (voice, photo add), location
          (prayer times / qibla / saved places), fingerprint unlock -->
@@ -41,11 +33,6 @@
     <!-- Saving exports to Downloads on Android 9 and older only -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
-
-    <!-- In-app auto-update: install the APK downloaded from GitHub
-         Releases (user still grants "install unknown apps" per-app in
-         Settings on Android 8+; see YoumyUpdater) -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -72,25 +59,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".FocusLockActivity"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:excludeFromRecents="true"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- Serves only cacheDir/updates/Youmy.apk to the system
-             installer for in-app updates (minimal FileProvider, no
-             androidx). Not exported; access is per-intent grant only. -->
-        <provider
-            android:name=".YoumyFileProvider"
-            android:authorities="com.mohamedabdo.youmy.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true" />
-
         <receiver
             android:name=".NotificationReceiver"
             android:exported="false" />
@@ -105,29 +73,6 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
-
-        <service
-            android:name=".FocusAccessibilityService"
-            android:exported="true"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
-
-        <service
-            android:name=".FocusNotificationListenerService"
-            android:exported="true"
-            android:label="@string/notification_listener_label"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
     </application>
 </manifest>
