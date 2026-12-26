@@ -470,13 +470,26 @@ public class MainActivity extends Activity {
     // Biometric unlock (framework BiometricPrompt, no androidx)
     // ------------------------------------------------------------------
 
-    void biometricUnlockNative() {
+    void biometricUnlockNative(String mode) {
         if (Build.VERSION.SDK_INT < 28) {
             biometricResult(false); // web core falls back to PIN
             return;
         }
+        boolean face = "face".equals(mode);
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
+            /* BIOMETRIC_WEAK (class 2) is what face unlock reports as on
+               most phones; fingerprint sensors also satisfy it. On
+               Android 11+ we can restrict/allow authenticators; older
+               versions let the system prompt pick the enrolled sensor. */
+            int authenticators = 0x00FF; // BiometricManager.Authenticators.BIOMETRIC_WEAK (literal: class is API 30+)
+            if (Build.VERSION.SDK_INT >= 30) {
+                BiometricManager bm = getSystemService(BiometricManager.class);
+                if (bm != null && bm.canAuthenticate(authenticators)
+                        != BiometricManager.BIOMETRIC_SUCCESS) {
+                    biometricResult(false);
+                    return;
+                }
+            } else if (Build.VERSION.SDK_INT >= 29) {
                 BiometricManager bm = getSystemService(BiometricManager.class);
                 if (bm != null && bm.canAuthenticate()
                         != BiometricManager.BIOMETRIC_SUCCESS) {
@@ -484,9 +497,15 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
-            BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+            BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
                     .setTitle(getString(R.string.biometric_title))
-                    .setSubtitle(getString(R.string.biometric_subtitle))
+                    .setSubtitle(getString(face
+                            ? R.string.biometric_subtitle_face
+                            : R.string.biometric_subtitle));
+            if (Build.VERSION.SDK_INT >= 30) {
+                builder.setAllowedAuthenticators(authenticators);
+            }
+            BiometricPrompt prompt = builder
                     .setNegativeButton(getString(R.string.biometric_cancel),
                             getMainExecutor(),
                             new android.content.DialogInterface.OnClickListener() {

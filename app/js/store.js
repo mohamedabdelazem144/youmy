@@ -33,7 +33,8 @@
         ramadan: { suhoor: true, iftar: true, taraweeh: false, taraweehTime: '20:30' },
         study: { studyMin: 25, breakMin: 5 },
         focusLimits: [],
-        autoUpdate: true
+        autoUpdate: true,
+        lockFingerprint: true, lockFace: false
       },
       tasks: [], expenses: [], debts: [], subs: [], habits: [],
       sleep: [], water: {}, exercise: [], occasions: [], shopping: [],

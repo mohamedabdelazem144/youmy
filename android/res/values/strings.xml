@@ -31,5 +31,6 @@
     <string name="download_failed">معرفتش أحفظ الملف</string>
     <string name="biometric_title">فتح يومي</string>
     <string name="biometric_subtitle">استخدم بصمتك لفتح يومي</string>
+    <string name="biometric_subtitle_face">استخدم وشك لفتح يومي</string>
     <string name="biometric_cancel">استخدام الرقم السري</string>
 </resources>

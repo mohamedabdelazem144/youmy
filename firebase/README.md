@@ -8,6 +8,25 @@ Built to scale to thousands of users and to be sellable later
 مزامنة فورية، حساب وبيانات منفصلة لكل مستخدم، وصول ذكاء اصطناعي من
 أي مكان بمفاتيح شخصية، وأدوات أدمن لمحمد. جاهز لآلاف المستخدمين.
 
+> **AI access no longer needs Blaze / Cloud Functions (v1.2.6).**
+> وصول الذكاء الاصطناعي بقى من غير كارت ومن غير سيرفر (خطة Spark المجانية):
+> التطبيق بيصنع المفتاح وبيحفظ `sha256(secret)` بس في
+> `users/{uid}/aiKeys/{keyId}`، والـ AI بيكتب طلبات في
+> `users/{uid}/aiInbox/{requestId}` عبر Firestore REST مع إثبات
+> `proof = sha256hex(secretHash + ':' + requestId + ':' + kind + ':' + payloadJson)`
+> وقواعد Firestore بتتحقق منه بنفسها (`hashing.sha256`)، والتطبيق بينفّذ
+> الطلبات وبيرد على القراءة في `users/{uid}/aiOutbox/{id}`.
+> التفعيل: انشر `firestore.rules` الجديدة من Firebase Console
+> (Firestore ← Rules ← Publish) وبس — مفيش Blaze ومفيش كارت.
+> مجلد `functions/` لسه موجود اختياري للمستقبل (لو المشروع كبر)،
+> ومش مطلوب لتشغيل وصول الذكاء الاصطناعي دلوقتي. الأقسام اللي تحت
+> اللي بتتكلم عن Cloud Functions/Blaze بقت اختيارية/تاريخية.
+>
+> Honest limits of the no-server path: `read` answers only while Youmy
+> is open + signed in on some device; `add` requests queue in the inbox
+> and apply on next app open. No server-side rate limiting (proof +
+> scope + 60k payload cap + +-10min window are enforced in rules).
+
 > Status: code + rules only. **No Firebase project has been created and
 > no credentials exist yet** — placeholders only. Follow "Setup" once.
 > الحالة: كود وقواعد فقط، لسه مفيش مشروع Firebase ولا أي مفاتيح.
@@ -116,9 +135,9 @@ you cannot disable yourself).
 
 ## Setup (once) / الإعداد مرة واحدة
 
-1. Create a Firebase project (console.firebase.google.com), upgrade to
-   **Blaze** (Cloud Functions require it; usage at this scale is ~free,
-   set a budget alert).
+1. Create a Firebase project (console.firebase.google.com). The free
+   **Spark** plan is enough for sync + AI access (no card). Blaze is
+   only needed if you later deploy the optional Cloud Functions.
 2. Enable **Authentication** (Google + Email/Password), **Firestore**
    (production mode, region `europe-west` to match functions), **Storage**.
 3. Put the project id in `.firebaserc` (replace `YOUR_FIREBASE_PROJECT_ID`).

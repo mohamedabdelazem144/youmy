@@ -53,21 +53,48 @@
         (pin.length < 4 ? '<i></i>'.repeat(4 - pin.length) : '');
     }
     draw();
+    function press(v) {
+      if (v === 'del') pin = pin.slice(0, -1);
+      else if (v === 'bio') return;
+      else if (pin.length < 8) pin += v;
+      draw();
+      clearTimeout(root._pinTimer);
+      if (pin.length >= 4) {
+        var entered = pin;
+        /* wait briefly so user can type longer PINs; complete on 4+ after pause */
+        root._pinTimer = setTimeout(function () { onComplete(entered); }, pin.length >= 6 ? 60 : 650);
+      }
+    }
     root.querySelectorAll('[data-pin]').forEach(function (b) {
-      b.onclick = function () {
-        var v = b.dataset.pin;
-        if (v === 'del') pin = pin.slice(0, -1);
-        else if (v === 'bio') return;
-        else if (pin.length < 8) pin += v;
-        draw();
-        if (pin.length >= 4) {
-          var entered = pin;
-          /* wait briefly so user can type longer PINs; complete on 4+ after pause */
-          clearTimeout(root._pinTimer);
-          root._pinTimer = setTimeout(function () { onComplete(entered); }, pin.length >= 6 ? 60 : 650);
-        }
-      };
+      b.onclick = function () { press(b.dataset.pin); };
     });
+    /* Physical keyboard (laptop): digits 0-9 + numpad, Backspace, Enter.
+       Only while this lock pad is on screen; never hijack typing in inputs. */
+    function onKey(e) {
+      if (!dots.isConnected || root.classList.contains('hidden')) {
+        document.removeEventListener('keydown', onKey);
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      var k = e.key || '';
+      /* Arabic-Indic ٠-٩ and Eastern Arabic ۰-۹ digits -> 0-9 */
+      if (k.length === 1) {
+        var c = k.charCodeAt(0);
+        if (c >= 0x660 && c <= 0x669) k = String(c - 0x660);
+        else if (c >= 0x6F0 && c <= 0x6F9) k = String(c - 0x6F0);
+      }
+      if (/^[0-9]$/.test(k)) { e.preventDefault(); press(k); }
+      else if (/^Numpad[0-9]$/.test(e.code || '')) { e.preventDefault(); press(e.code.slice(6)); }
+      else if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); press('del'); }
+      else if (k === 'Enter' && pin.length >= 4) {
+        e.preventDefault();
+        clearTimeout(root._pinTimer);
+        onComplete(pin);
+      } else if (k === 'Escape') { e.preventDefault(); pin = ''; draw(); }
+    }
+    document.addEventListener('keydown', onKey);
     return {
       reset: function () { pin = ''; draw(); },
       error: function (msg) {
@@ -116,13 +143,29 @@
     });
     var bioBtn = lock.querySelector('#bioBtn');
     var native = Y.native();
-    if (native && native.biometricUnlock) {
-      bioBtn.textContent = '👆';
-      bioBtn.title = Y.L('بصمة', 'Fingerprint');
+    /* Fingerprint / face: each independently chosen in settings (either,
+       both, or neither); PIN always works. Android decides which sensor
+       actually runs — face needs an enrolled face on the phone. */
+    var useFinger = s.lockFingerprint !== false;
+    var useFace = !!s.lockFace;
+    if (native && native.biometricUnlock && (useFinger || useFace)) {
       window.__youmyBiometricResult = function (ok) { if (ok) unlock(); };
-      bioBtn.onclick = function () { try { native.biometricUnlock(); } catch (e) {} };
-      /* try biometric automatically */
-      setTimeout(function () { try { native.biometricUnlock(); } catch (e) {} }, 400);
+      function bio(mode) { try { native.biometricUnlock(mode); } catch (e) { try { native.biometricUnlock(); } catch (e2) {} } }
+      if (useFinger) {
+        bioBtn.textContent = '👆';
+        bioBtn.title = Y.L('بصمة', 'Fingerprint');
+        bioBtn.onclick = function () { bio('fingerprint'); };
+      }
+      if (useFace) {
+        var faceBtn = document.createElement('button');
+        faceBtn.className = 'btn ghost';
+        faceBtn.style.cssText = 'margin-top:16px;background:rgba(255,255,255,.16);color:#fff';
+        faceBtn.textContent = '🙂 ' + Y.L('فتح بالوجه', 'Unlock with face');
+        faceBtn.onclick = function () { bio('face'); };
+        lock.querySelector('.lockBox').appendChild(faceBtn);
+      }
+      /* try the chosen method automatically (face first if both) */
+      setTimeout(function () { bio(useFace ? 'face' : 'fingerprint'); }, 400);
     }
     function unlock() {
       lock.classList.add('hidden');
@@ -195,7 +238,7 @@
       '<button class="topBtn" id="searchBtn" style="flex:1;max-width:420px;text-align:start;color:var(--muted)">🔍 ' + Y.t('searchPh') + '</button>' +
       '<span style="flex:1"></span>' +
       '<button class="topBtn" id="themeBtn" title="' + Y.L('الثيم', 'Theme') + '">' +
-      ({ white: '⚪', black: '⚫', neon: '💜' }[db().settings.theme] || '🎨') + '</button>' +
+      ({ white: '⚪', black: '⚫', neon: '💜', sand: '🏜️', dusk: '🌆' }[db().settings.theme] || '🎨') + '</button>' +
       '<button class="topBtn" id="langBtn">' + (Y.lang === 'ar' ? 'EN' : 'عربي') + '</button>' +
       '<button class="topBtn" id="lockBtn" title="' + Y.t('lock') + '">🔒</button>';
     document.querySelectorAll('[data-nav]').forEach(function (b) {
@@ -212,7 +255,7 @@
       Y.setLang(Y.lang === 'ar' ? 'en' : 'ar'); Y.rerender();
     };
     document.getElementById('themeBtn').onclick = function () {
-      var order = ['white', 'black', 'neon'];
+      var order = ['white', 'sand', 'black', 'dusk', 'neon'];
       var next = order[(order.indexOf(db().settings.theme) + 1) % order.length];
       db().settings.theme = next;
       localStorage.setItem('youmy_theme', next);

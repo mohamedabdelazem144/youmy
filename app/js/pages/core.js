@@ -4,16 +4,41 @@
   var db = function () { return Y.db; };
 
   /* ---------- shared: location, weather, prayer times ---------- */
+  /* Location chain: saved -> device GPS -> typed city (geocoded) ->
+     approximate IP location. Electron on Windows often has no working
+     geolocation, which used to leave weather/prayer dead while online. */
   Y.getCoords = function () {
     var s = db().settings;
     if (s.lat != null && s.lon != null) return Promise.resolve({ lat: s.lat, lon: s.lon });
+    function saveCoords(lat, lon) {
+      s.lat = lat; s.lon = lon; Y.save();
+      return { lat: lat, lon: lon };
+    }
+    function fromCity() {
+      if (!s.city) return Promise.resolve(null);
+      var name = s.city.split(',')[0].trim();
+      return fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name=' +
+        encodeURIComponent(name)).then(function (r) { return r.json(); }).then(function (j) {
+        var hit = j && j.results && j.results[0];
+        return hit ? saveCoords(hit.latitude, hit.longitude) : null;
+      }).catch(function () { return null; });
+    }
+    function fromIp() {
+      return fetch('https://ipapi.co/json/').then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.latitude != null && j.longitude != null) {
+          if (!s.city && j.city) s.city = j.city + (j.country_name ? ', ' + j.country_name : '');
+          return saveCoords(j.latitude, j.longitude);
+        }
+        return null;
+      }).catch(function () { return null; });
+    }
     return new Promise(function (res) {
       if (!navigator.geolocation) return res(null);
       navigator.geolocation.getCurrentPosition(function (p) {
-        s.lat = p.coords.latitude; s.lon = p.coords.longitude; Y.save();
-        res({ lat: s.lat, lon: s.lon });
-      }, function () { res(null); }, { timeout: 8000 });
-    });
+        res(saveCoords(p.coords.latitude, p.coords.longitude));
+      }, function () { res(null); }, { timeout: 6000, maximumAge: 3600000 });
+    }).then(function (co) { return co || fromCity(); })
+      .then(function (co) { return co || fromIp(); });
   };
   Y.getWeather = function () {
     var c = db().cache.weather;
@@ -30,7 +55,9 @@
     });
   };
   Y.weatherText = function (w) {
-    if (!w) return Y.L('الطقس غير متاح (فعّل الموقع أو اتصل بالنت)', 'Weather unavailable (enable location / go online)');
+    if (!w) return (Y.onlineState === false)
+      ? Y.L('الطقس هيظهر أول ما النت يرجع', 'Weather will appear when internet returns')
+      : Y.L('الطقس غير متاح — اختار مدينتك من الإعدادات', 'Weather unavailable — pick your city in Settings');
     var desc = { 0: Y.L('مشمس ☀️', 'Sunny ☀️'), 1: Y.L('صافي غالبًا 🌤️', 'Mostly clear 🌤️'), 2: Y.L('غائم جزئيًا ⛅', 'Partly cloudy ⛅'),
       3: Y.L('غائم ☁️', 'Cloudy ☁️'), 45: Y.L('ضباب 🌫️', 'Fog 🌫️'), 48: Y.L('ضباب 🌫️', 'Fog 🌫️'),
       51: Y.L('رذاذ 🌦️', 'Drizzle 🌦️'), 53: Y.L('رذاذ 🌦️', 'Drizzle 🌦️'), 55: Y.L('رذاذ 🌦️', 'Drizzle 🌦️'),
@@ -639,7 +666,7 @@
       el.innerHTML = '<h1 class="pageTitle">⚙️ ' + Y.t('settings') + '</h1>' +
         '<div class="card"><h3>🎨 ' + Y.L('المظهر واللغة', 'Appearance & language') + '</h3>' +
         '<label>' + Y.L('الثيم', 'Theme') + '</label><div class="seg" id="themeSeg">' +
-        [['white', '⚪ ' + Y.L('أبيض', 'White')], ['black', '⚫ ' + Y.L('أسود', 'Black')], ['neon', '💜 ' + Y.L('نيون', 'Neon')]]
+        [['white', '⚪ ' + Y.L('أبيض', 'White')], ['sand', '🏜️ ' + Y.L('رمال هادي', 'Calm Sand')], ['black', '⚫ ' + Y.L('أسود', 'Black')], ['dusk', '🌆 ' + Y.L('غسق هادي', 'Calm Dusk')], ['neon', '💜 ' + Y.L('نيون', 'Neon')]]
           .map(function (t) { return '<button data-th="' + t[0] + '" class="' + (s.theme === t[0] ? 'active' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         '<label style="margin-top:14px">' + Y.L('اللغة', 'Language') + '</label><div class="seg" id="langSeg">' +
         '<button data-lg="ar" class="' + (Y.lang === 'ar' ? 'active' : '') + '">العربية</button>' +
@@ -651,7 +678,10 @@
         '<div class="card"><h3>🔐 ' + Y.L('القفل والأمان', 'Lock & security') + '</h3>' +
         '<div class="row"><button class="btn ghost" id="changePin">' + Y.L('تغيير الرقم السري PIN', 'Change PIN') + '</button>' +
         '<button class="btn ghost" id="lockNow">🔒 ' + Y.L('اقفل دلوقتي', 'Lock now') + '</button></div>' +
-        '<p class="muted">' + Y.L('على التليفون تقدر تفتح بالبصمة من شاشة القفل، والـ PIN بديل دايمًا.', 'On your phone you can unlock with fingerprint; PIN is always the fallback.') + '</p></div>' +
+        '<p class="muted">' + Y.L('على التليفون اختار طريقة الفتح اللي تعجبك — واحدة أو الاتنين مع بعض، والرقم السري شغال دايمًا.', 'On your phone pick how to unlock — one method or both; the PIN always works.') + '</p>' +
+        '<label class="row" style="font-size:15px;color:var(--text)"><input type="checkbox" id="lockFingerprint" style="width:auto" ' + (s.lockFingerprint !== false ? 'checked' : '') + '> 👆 ' + Y.L('فتح بالبصمة', 'Fingerprint unlock') + '</label>' +
+        '<label class="row" style="font-size:15px;color:var(--text)"><input type="checkbox" id="lockFace" style="width:auto" ' + (s.lockFace ? 'checked' : '') + '> 🙂 ' + Y.L('فتح بالوجه', 'Face unlock') + '</label>' +
+        '<p class="muted">' + Y.L('الوجه بيشتغل لو تليفونك بيدعمه ومسجل وشك في إعدادات التليفون.', 'Face unlock needs a phone that supports it with your face enrolled in phone settings.') + '</p></div>' +
 
         '<div class="card"><h3>🔔 ' + Y.L('الإشعارات والملخصات', 'Notifications & summaries') + '</h3>' +
         '<div class="grid c2"><div><label>' + Y.L('ملخص الصبح', 'Morning summary') + '</label><input type="time" id="mTime" value="' + s.morningTime + '"></div>' +
@@ -718,6 +748,12 @@
       el.querySelectorAll('#calSeg button').forEach(function (b) {
         b.onclick = function () { s.calendarType = b.dataset.cal; Y.save(); Y.rerender(); };
       });
+      el.querySelector('#lockFingerprint').onchange = function (e) {
+        s.lockFingerprint = e.target.checked; Y.save(); Y.toast(Y.t('saved'));
+      };
+      el.querySelector('#lockFace').onchange = function (e) {
+        s.lockFace = e.target.checked; Y.save(); Y.toast(Y.t('saved'));
+      };
       el.querySelector('#changePin').onclick = function () { Y.changePinFlow(); };
       el.querySelector('#lockNow').onclick = function () { Y.lockApp(); };
       el.querySelector('#saveNotif').onclick = function () {
@@ -743,7 +779,8 @@
       };
       el.querySelector('#saveCity').onclick = function () {
         s.city = el.querySelector('#cityInput').value.trim();
-        db().cache.prayer = null; Y.save(); Y.toast(Y.t('saved'));
+        s.lat = null; s.lon = null;
+        db().cache.prayer = null; db().cache.weather = null; Y.save(); Y.toast(Y.t('saved'));
       };
       el.querySelector('#autoUpdate').onchange = function (e) {
         s.autoUpdate = e.target.checked; Y.save();
@@ -829,7 +866,8 @@
             '<button class="btn ghost" id="cloudSignOut">' + Y.L('تسجيل خروج', 'Sign out') + '</button>';
           cStatus.textContent = '✅ ' + Y.L('متصل', 'Connected') + (st.email ? ' · ' + st.email : '') +
             (st.isAdmin ? ' · 👑 ' + Y.L('انت الأدمن', 'You are the admin') : '') +
-            (st.online ? '' : ' · ' + Y.L('مفيش نت دلوقتي — هيتزامن أول ما النت يرجع', 'Offline — will sync when internet returns')) +
+            (st.online ? (st.pendingSync ? ' · ' + Y.L('فيه تغييرات بتتزامن…', 'Syncing changes…') : '')
+              : ' · ' + Y.L('مفيش نت دلوقتي — تغييراتك محفوظة وهتتزامن لوحدها أول ما النت يرجع', 'No internet now — your changes are saved and will sync automatically when it returns')) +
             (st.lastSyncAt ? ' · ' + Y.L('آخر مزامنة: ', 'Last sync: ') + fmtSyncTime(st.lastSyncAt) : '');
         } else {
           cBtns.innerHTML = '<button class="btn" id="cloudSignIn">G ' +
@@ -921,9 +959,16 @@
               copyText(res.key, Y.L('اتنسخ المفتاح ✓', 'Key copied ✓'));
             };
             aiKeys = null; loadAiKeys();
-          }).catch(function () {
+          }).catch(function (e) {
             btn.disabled = false;
-            Y.toast(Y.L('معرفتش أعمل المفتاح — اتأكد إن فيه نت وجرّب تاني.', 'Could not create the key — check internet and retry.'));
+            var code = (e && (e.code || e.message)) || '';
+            Y.toast(code === 'permission-denied'
+              ? Y.L('معرفتش أعمل المفتاح — غالبًا قواعد Firestore الجديدة لسه ما اتنشرتش. انشرها من Firebase Console الأول وبعدين جرّب تاني.', 'Could not create the key — the new Firestore rules are probably not published yet. Publish them in the Firebase Console first, then retry.')
+              : code === 'too-many-keys'
+                ? Y.L('عندك 10 مفاتيح شغالة — الغي واحد الأول وبعدين اعمل جديد.', 'You already have 10 active keys — revoke one first.')
+                : code === 'crypto-unavailable'
+                  ? Y.L('المتصفح/الجهاز ده مش داعم إنشاء مفاتيح آمنة (WebCrypto). جرّب من تطبيق يومي على اللابتوب.', 'This browser/device cannot create secure keys (WebCrypto unavailable). Try the Youmy app on your laptop.')
+                  : Y.L('معرفتش أعمل المفتاح — اتأكد إن فيه نت وجرّب تاني.', 'Could not create the key — check internet and retry.'));
           });
         };
         loadAiKeys();

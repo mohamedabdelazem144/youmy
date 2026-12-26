@@ -3,9 +3,18 @@
 html[data-theme="white"]{--bg:#f4f7f7;--surface:#ffffff;--surface2:#eef4f3;--text:#12262b;--muted:#5f7378;--border:#dde8e6;--accent:#0d9488;--accent2:#0f766e;--gold:#d9a441;--danger:#dc2626;--ok:#16a34a;--warn:#d97706;--nav:#ffffff;--input:#ffffff}
 html[data-theme="black"]{--bg:#0b1220;--surface:#131c2e;--surface2:#1a2740;--text:#e8eef7;--muted:#93a4bd;--border:#243350;--accent:#2dd4bf;--accent2:#14b8a6;--gold:#f0c46a;--danger:#f87171;--ok:#4ade80;--warn:#fbbf24;--nav:#0e1626;--input:#0e1626;--shadow:0 6px 24px rgba(0,0,0,.35)}
 html[data-theme="neon"]{--bg:#07031a;--surface:#130b33;--surface2:#1d1250;--text:#f2efff;--muted:#a79fe0;--border:#35247e;--accent:#22ffe0;--accent2:#ff3df2;--gold:#ffe95e;--danger:#ff5d7a;--ok:#3dff9e;--warn:#ffd23d;--nav:#0c0626;--input:#0c0626;--shadow:0 0 22px rgba(34,255,224,.18),0 6px 24px rgba(0,0,0,.5)}
+/* calm premium themes (2026-12-26): warm sand & quiet dusk */
+html[data-theme="sand"]{--bg:#f6f0e6;--surface:#fffdf8;--surface2:#f0e6d4;--text:#3d3222;--muted:#8a7a5f;--border:#e4d7bf;--accent:#b07d3c;--accent2:#7d8c5c;--gold:#c99b4a;--danger:#c2410c;--ok:#4d7c0f;--warn:#b45309;--nav:#fbf6ec;--input:#fffdf8;--shadow:0 8px 28px rgba(120,90,40,.12)}
+html[data-theme="dusk"]{--bg:#1b1e2e;--surface:#242840;--surface2:#2e3352;--text:#e9e7f5;--muted:#a5a3c4;--border:#3a3f63;--accent:#9b8cf2;--accent2:#5fb8ad;--gold:#e3c07f;--danger:#f08a8a;--ok:#7fd8a4;--warn:#eec27a;--nav:#20243a;--input:#20243a;--shadow:0 8px 28px rgba(0,0,0,.35)}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{font-family:var(--font);background:var(--bg);color:var(--text);min-height:100vh;-webkit-tap-highlight-color:transparent}
+body{font-family:var(--font);color:var(--text);min-height:100vh;-webkit-tap-highlight-color:transparent;
+  /* premium background: soft layered glows over the theme base, subtle enough to read on */
+  background:
+    radial-gradient(900px 520px at 85% -10%, color-mix(in srgb,var(--accent) 16%,transparent), transparent 60%),
+    radial-gradient(760px 480px at -10% 110%, color-mix(in srgb,var(--gold) 13%,transparent), transparent 60%),
+    linear-gradient(160deg, color-mix(in srgb,var(--bg) 92%,var(--accent) 8%), var(--bg) 55%, color-mix(in srgb,var(--bg) 94%,var(--gold) 6%));
+  background-attachment:fixed}
 .hidden{display:none!important}
 button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:15px;color:var(--text);background:var(--input);border:1px solid var(--border);border-radius:var(--radius-s);padding:10px 12px;width:100%}
@@ -13,9 +22,22 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);border-c
 label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 a{color:var(--accent)}
 /* layout */
-#app{display:flex;min-height:100vh}
-#sideNav{width:232px;flex:0 0 232px;background:var(--nav);border-inline-end:1px solid var(--border);padding:18px 12px;position:sticky;top:0;height:100vh;overflow-y:auto}
-.mainWrap{flex:1;min-width:0;display:flex;flex-direction:column}
+#app{display:flex;height:100vh;height:100dvh;overflow:hidden}
+/* Scrollbars swapped to the OUTER edges (Mohamed 2026-12-26): in Arabic the
+   sidebar sits right and its scrollbar is on the far right, the content
+   scrollbar on the far left (mirrored in English). Direction trick: a scroll
+   container's scrollbar follows its direction, children keep page direction. */
+html[dir="rtl"] #sideNav{direction:ltr}
+html[dir="rtl"] #sideNav>*{direction:rtl}
+html[dir="ltr"] #sideNav{direction:rtl}
+html[dir="ltr"] #sideNav>*{direction:ltr}
+html[dir="rtl"] .mainWrap{direction:rtl}
+html[dir="ltr"] .mainWrap{direction:ltr}
+#sideNav,.mainWrap{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--accent) 55%,transparent) transparent}
+#sideNav::-webkit-scrollbar,.mainWrap::-webkit-scrollbar{width:9px}
+#sideNav::-webkit-scrollbar-thumb,.mainWrap::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--accent) 45%,transparent);border-radius:99px}
+#sideNav{width:232px;flex:0 0 232px;background:color-mix(in srgb,var(--nav) 92%,transparent);backdrop-filter:blur(8px);border-inline-end:1px solid var(--border);padding:18px 12px;height:100%;overflow-y:auto}
+.mainWrap{flex:1;min-width:0;display:flex;flex-direction:column;height:100%;overflow-y:auto;overflow-x:hidden}
 #topbar{display:flex;align-items:center;gap:10px;padding:14px 20px;position:sticky;top:0;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);z-index:20}
 #page{padding:6px 20px 110px;max-width:980px;width:100%;margin:0 auto}
 .logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px;padding:4px 8px 16px}
@@ -32,7 +54,7 @@ html[data-theme="neon"] #quickAdd{color:#0c0626;box-shadow:0 0 24px rgba(34,255,
 /* components */
 h1.pageTitle{font-size:26px;margin:8px 0 4px}
 .sub{color:var(--muted);font-size:14px;margin:0 0 16px}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);margin:0 0 16px}
+.card{background:linear-gradient(165deg,color-mix(in srgb,var(--surface) 96%,var(--accent) 4%),var(--surface));border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);margin:0 0 16px}
 .card h2,.card h3{margin:0 0 12px;font-size:18px}
 .grid{display:grid;gap:14px}
 .grid.c2{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
@@ -59,9 +81,9 @@ html[data-theme="neon"] .btn{color:#0c0626}
 .chip.pri-high{background:#fee2e2;color:#b91c1c;border-color:#fecaca}
 .chip.pri-med{background:#fef3c7;color:#92400e;border-color:#fde68a}
 .chip.pri-low{background:#dcfce7;color:#166534;border-color:#bbf7d0}
-html[data-theme="black"] .chip.pri-high,html[data-theme="neon"] .chip.pri-high{background:#3b1220;color:#fca5a5;border-color:#5b1a30}
-html[data-theme="black"] .chip.pri-med,html[data-theme="neon"] .chip.pri-med{background:#3a2c07;color:#fcd34d;border-color:#57430c}
-html[data-theme="black"] .chip.pri-low,html[data-theme="neon"] .chip.pri-low{background:#0d2b18;color:#86efac;border-color:#14532d}
+html[data-theme="black"] .chip.pri-high,html[data-theme="neon"] .chip.pri-high,html[data-theme="dusk"] .chip.pri-high{background:#3b1220;color:#fca5a5;border-color:#5b1a30}
+html[data-theme="black"] .chip.pri-med,html[data-theme="neon"] .chip.pri-med,html[data-theme="dusk"] .chip.pri-med{background:#3a2c07;color:#fcd34d;border-color:#57430c}
+html[data-theme="black"] .chip.pri-low,html[data-theme="neon"] .chip.pri-low,html[data-theme="dusk"] .chip.pri-low{background:#0d2b18;color:#86efac;border-color:#14532d}
 .iconBtn{background:none;border:0;color:var(--muted);font-size:17px;padding:5px 7px;border-radius:9px}
 .iconBtn:hover{background:var(--surface2);color:var(--text)}
 .progress{height:10px;background:var(--surface2);border-radius:99px;overflow:hidden}
@@ -135,9 +157,9 @@ html[data-theme="neon"] .bigTap{color:#0c0626}
 .crumb{color:var(--muted);font-size:13.5px;margin-bottom:10px}
 .crumb button{background:none;border:0;color:var(--accent);font-size:13.5px;padding:0}
 .warnBox{background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:14px;padding:13px 15px;margin:0 0 14px;font-size:14.5px}
-html[data-theme="black"] .warnBox,html[data-theme="neon"] .warnBox{background:#3a2c07;color:#fcd34d;border-color:#57430c}
+html[data-theme="black"] .warnBox,html[data-theme="neon"] .warnBox,html[data-theme="dusk"] .warnBox{background:#3a2c07;color:#fcd34d;border-color:#57430c}
 .okBox{background:#dcfce7;color:#166534;border:1px solid #bbf7d0;border-radius:14px;padding:13px 15px;margin:0 0 14px;font-size:14.5px}
-html[data-theme="black"] .okBox,html[data-theme="neon"] .okBox{background:#0d2b18;color:#86efac;border-color:#14532d}
+html[data-theme="black"] .okBox,html[data-theme="neon"] .okBox,html[data-theme="dusk"] .okBox{background:#0d2b18;color:#86efac;border-color:#14532d}
 .bookCover{width:64px;height:92px;object-fit:cover;border-radius:8px;background:var(--surface2);flex:0 0 64px}
 canvas.pdfPage{max-width:100%;border-radius:10px;border:1px solid var(--border)}
 img.preview{max-width:100%;border-radius:14px;border:1px solid var(--border)}
@@ -156,6 +178,7 @@ audio{width:100%;margin-top:8px}
   .calDay{min-height:58px;padding:5px;font-size:13px}
 }
 @media print{
+  #app{height:auto;overflow:visible}.mainWrap{height:auto;overflow:visible}
   #sideNav,#bottomNav,#quickAdd,#topbar,#toastRoot{display:none!important}
   body{background:#fff;color:#000}
   #page{padding:0;max-width:none}

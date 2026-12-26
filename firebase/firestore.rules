@@ -14,12 +14,22 @@ rules_version = '2';
 //    الأدمن (محمد) يقدر يقرأ بيانات أي مستخدم للدعم الفني، ويكتب فقط في
 //    مجموعات الأدمن. صلاحية الأدمن بتتفعّل من سكربت محلي بمفتاح خدمة،
 //    ومستحيل أي مستخدم يفعّلها لنفسه من التطبيق.
-//  - aiKeys metadata + auditLog are READ-ONLY for the client. They are
-//    written only by Cloud Functions (Admin SDK bypasses these rules).
-//    بيانات مفاتيح الذكاء الاصطناعي وسجل التدقيق: العميل يقرأ فقط،
-//    والكتابة من Cloud Functions بس.
-//  - aiKeySecrets (key hashes) and aiRateLimits: NO client access at all.
-//    هاشات المفاتيح وعدادات الحد: ممنوع الوصول من العميل نهائيًا.
+//  - AI access needs NO Cloud Functions / Blaze / bank card (free Spark
+//    plan). The app creates keys itself and stores ONLY sha256(secret)
+//    in users/{uid}/aiKeys/{keyId} (owner-only, NO admin read: whoever
+//    knows secretHash could forge request proofs). An external AI writes
+//    create-only requests to users/{uid}/aiInbox/{requestId} carrying
+//    proof = sha256hex(secretHash + ':' + requestId + ':' + kind + ':'
+//    + payloadJson); these rules recompute the proof and reject anything
+//    else. The app processes the inbox and answers reads via
+//    users/{uid}/aiOutbox/{unguessable-id} (get/delete by exact id only,
+//    never listable by non-owners).
+//    وصول الذكاء الاصطناعي من غير سيرفر ولا كارت: التطبيق بيصنع المفتاح
+//    وبيحفظ الهاش بس، والقواعد نفسها بتتحقق من إثبات كل طلب. الأدمن
+//    ما يقدرش يقرأ مفاتيح أو صندوق أي مستخدم (الهاش = يقدر يزوّر إثبات).
+//  - auditLog is READ-ONLY for the client (written only by the optional
+//    Cloud Functions, if ever deployed). aiKeySecrets / aiRateLimits are
+//    legacy server-only collections: NO client access at all.
 //  - Everything else is denied by default. / أي حاجة تانية مرفوضة افتراضيًا.
 // ============================================================================
 
@@ -83,6 +93,78 @@ service cloud.firestore {
         && (!('lastSeenAt' in d)  || d.lastSeenAt is number);
     }
 
+    // AI key doc users/{uid}/aiKeys/{keyId}: ONLY the hash of the secret
+    // is stored ({label, secretHash, scopes, createdAt, revoked,
+    // lastUsedAt}); the secret itself exists only in the key shown once
+    // in the app. Strict shape so nothing else can sneak in.
+    // مستند المفتاح: الهاش بس، من غير السر نفسه، وبشكل صارم.
+    function isValidAiKey(d) {
+      return d.keys().hasOnly(
+               ['label', 'secretHash', 'scopes', 'createdAt', 'revoked', 'lastUsedAt'])
+        && d.keys().hasAll(
+               ['label', 'secretHash', 'scopes', 'createdAt', 'revoked', 'lastUsedAt'])
+        && d.label is string && d.label.size() <= 80
+        && d.secretHash is string && d.secretHash.matches('^[a-f0-9]{64}$')
+        && d.scopes is list && d.scopes.size() >= 1 && d.scopes.size() <= 3
+        && d.scopes.hasOnly(['read', 'add', 'edit'])
+        && d.createdAt is number
+        && d.revoked is bool
+        && (d.lastUsedAt == null || d.lastUsedAt is number);
+    }
+
+    // AI inbox request shape: users/{uid}/aiInbox/{requestId} with
+    // {keyId, proof, kind, payloadJson, createdAt}. requestId is 32 hex
+    // (create-only + unique id = replay of the same request is rejected
+    // by Firestore itself). createdAt must be within +-10 minutes of
+    // server time: the proof binds requestId+kind+payload, and this
+    // window stops a captured request being re-created after the app
+    // has processed and deleted it (merge id-skip makes even that
+    // harmless for adds, but no reason to allow it).
+    // شكل طلب الصندوق: رقم طلب فريد ووقت قريب من وقت السيرفر.
+    function isValidAiInboxShape(requestId) {
+      let d = request.resource.data;
+      return requestId.matches('^[a-f0-9]{32}$')
+        && d.keys().hasOnly(['keyId', 'proof', 'kind', 'payloadJson', 'createdAt'])
+        && d.keys().hasAll(['keyId', 'proof', 'kind', 'payloadJson', 'createdAt'])
+        && d.keyId is string && d.keyId.matches('^[a-f0-9]{16}$')
+        && d.proof is string && d.proof.matches('^[a-f0-9]{64}$')
+        && (d.kind == 'add' || d.kind == 'read')
+        && d.payloadJson is string && d.payloadJson.size() <= 60000
+        && (d.kind != 'read' || d.payloadJson == '')
+        && d.createdAt is number
+        && d.createdAt > request.time.toMillis() - 10 * 60 * 1000
+        && d.createdAt < request.time.toMillis() + 10 * 60 * 1000;
+    }
+
+    // The heart of no-server AI access: recompute the proof from the
+    // stored secretHash. Only someone holding the secret can produce it,
+    // and the secret is never transmitted. Key must exist, not be
+    // revoked, and its scopes must allow the request kind
+    // (add/edit -> 'add', read -> 'read'). A missing key doc makes get()
+    // error, which rules treat as deny.
+    // قلب الفكرة: القواعد بتحسب الإثبات من الهاش المحفوظ وتقارنه.
+    function aiInboxProofOk(uid, requestId) {
+      let d = request.resource.data;
+      let key = get(/databases/$(database)/documents/users/$(uid)/aiKeys/$(d.keyId)).data;
+      return key.revoked == false
+        && ((d.kind == 'read' && key.scopes.hasAny(['read']))
+            || (d.kind == 'add' && key.scopes.hasAny(['add', 'edit'])))
+        && d.proof == hashing.sha256(
+             (key.secretHash + ':' + requestId + ':' + d.kind + ':' + d.payloadJson)
+               .utf8()).toHexString();
+    }
+
+    // AI outbox answer users/{uid}/aiOutbox/{outboxId}: {data, createdAt}.
+    // outboxId = sha256hex(secretHash + ':out:' + requestId), computable
+    // only by the key holder (and the owner app) — a bearer capability.
+    // رد القراءة: الآيدي نفسه سر ما يعرفوش غير صاحب المفتاح والتطبيق.
+    function isValidAiOutbox(d) {
+      return d.keys().hasOnly(['data', 'createdAt'])
+        && d.keys().hasAll(['data', 'createdAt'])
+        && d.data is string && d.data.size() <= 900000
+        && d.createdAt is number;
+    }
+
     // ---- Per-user subtree / بيانات كل مستخدم ------------------------------
 
     match /users/{uid} {
@@ -99,13 +181,47 @@ service cloud.firestore {
         allow delete: if isOwner(uid) && docId == 'main';
       }
 
-      // AI key METADATA only ({label, scopes, createdAt, lastUsedAt,
-      // revoked}) — the secret hash lives in aiKeySecrets (below), which
-      // no client can touch. Client read-only; Cloud Functions write.
-      // بيانات المفتاح الوصفية فقط، من غير الهاش. قراءة فقط للعميل.
+      // AI keys: owner-only CRUD (the app creates/revokes keys itself).
+      // NO admin read — secretHash must never leave the owner's subtree,
+      // because knowing it is enough to forge inbox proofs.
+      // secretHash + createdAt are immutable after creation.
+      // مفاتيح الذكاء الاصطناعي: صاحب الحساب بس، والأدمن لأ.
       match /aiKeys/{keyId} {
-        allow read: if isOwner(uid) || isAdmin();
-        allow write: if false;
+        allow get, list: if isOwner(uid);
+        allow create: if isOwner(uid)
+          && keyId.matches('^[a-f0-9]{16}$')
+          && isValidAiKey(request.resource.data);
+        allow update: if isOwner(uid)
+          && isValidAiKey(request.resource.data)
+          && request.resource.data.secretHash == resource.data.secretHash
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(uid);
+      }
+
+      // AI inbox: anyone may CREATE a request ONLY with a valid proof
+      // (see aiInboxProofOk) — no account needed, the key is the auth.
+      // Owner reads/deletes (the app processes then deletes). No update
+      // for anyone, no list/get for non-owners, no admin access.
+      // صندوق وارد الذكاء الاصطناعي: إنشاء بالإثبات بس، وصاحب الحساب
+      // يقرأ ويمسح بعد التنفيذ.
+      match /aiInbox/{requestId} {
+        allow create: if isValidAiInboxShape(requestId)
+          && aiInboxProofOk(uid, requestId);
+        allow get, list, delete: if isOwner(uid);
+        allow update: if false;
+      }
+
+      // AI outbox: owner writes answers and may list/clean them; anyone
+      // who knows the exact unguessable outboxId may get + delete that
+      // one answer (the key holder reading its own response). Listing
+      // is owner-only, so answers cannot be enumerated. No admin read.
+      // صندوق صادر الردود: اللي يعرف الآيدي بالظبط يقرأ ويمسح رده بس.
+      match /aiOutbox/{outboxId} {
+        allow get, delete: if true;
+        allow list: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && outboxId.matches('^[a-f0-9]{64}$')
+          && isValidAiOutbox(request.resource.data);
       }
 
       // Audit log of AI-key / account actions. Client read-only (own log);
@@ -117,15 +233,16 @@ service cloud.firestore {
         allow write: if false;
       }
 
-      // Read-only catch-all so the owner/admin can read any future own
-      // subcollection, WITHOUT granting write. (In Firestore rules any
-      // matching allow wins, so a generic write allow here would silently
-      // override the aiKeys/auditLog write-denies above — that is why
-      // writes are granted only in the specific matches, never here.)
-      // قراءة فقط لأي مجموعة فرعية مستقبلية — من غير كتابة، عشان ما
-      // نلغيش منع الكتابة اللي فوق بالغلط.
+      // Read-only catch-all so the OWNER can read any future own
+      // subcollection, WITHOUT granting write and WITHOUT admin access
+      // (admin read exists only where explicit above: profile, state,
+      // auditLog — never aiKeys/aiInbox/aiOutbox). In Firestore rules
+      // any matching allow wins, so writes are granted only in the
+      // specific matches above, never here.
+      // قراءة فقط لصاحب الحساب لأي مجموعة فرعية مستقبلية — من غير
+      // كتابة ومن غير أدمن، عشان ما نلغيش المنع اللي فوق بالغلط.
       match /{document=**} {
-        allow read: if isOwner(uid) || isAdmin();
+        allow read: if isOwner(uid);
       }
     }
 

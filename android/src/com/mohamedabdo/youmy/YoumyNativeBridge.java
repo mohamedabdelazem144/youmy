@@ -211,9 +211,14 @@ public class YoumyNativeBridge {
 
     /** Result arrives via window.__youmyBiometricResult(true/false). */
     @JavascriptInterface
-    public void biometricUnlock() {
+    public void biometricUnlock() { biometricUnlock("fingerprint"); }
+
+    /** mode: "fingerprint" or "face" — each independently chosen in
+        Youmy settings; PIN always remains the fallback. */
+    @JavascriptInterface
+    public void biometricUnlock(final String mode) {
         activity.runOnUiThread(new Runnable() {
-            @Override public void run() { activity.biometricUnlockNative(); }
+            @Override public void run() { activity.biometricUnlockNative(mode); }
         });
     }
 

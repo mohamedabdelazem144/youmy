@@ -274,13 +274,32 @@
             '<span class="muted">' + done + '/' + (p.lang.plan || []).length + ' ' + Y.L('يوم', 'days') + '</span></button>';
         }).join('') + '</div>' : '') +
         '<div class="card"><h3>🔍 ' + Y.L('كل اللغات', 'All languages') + '</h3>' +
-        '<input id="langSearch" placeholder="' + Y.L('اكتب اسم اللغة بالعربي أو English…', 'Type a language name…') + '" style="margin-bottom:12px">' +
+        '<label>' + Y.L('اختار لغة من القائمة', 'Pick a language from the list') + '</label>' +
+        '<select id="langPick" style="margin-bottom:12px"><option value="">' +
+        Y.L('— اختار لغة —', '— Choose a language —') + '</option></select>' +
+        '<input id="langSearch" placeholder="' + Y.L('أو اكتب اسم اللغة بالعربي أو English…', 'Or type a language name…') + '" style="margin-bottom:12px">' +
         '<div id="langList">' + Y.t('loading') + '</div></div>';
       el.querySelectorAll('[data-lang-page]').forEach(function (b) {
         b.onclick = function () { Y.go('pages', { id: b.dataset.langPage }); };
       });
       Y.loadData('languages', 'YOUMY_LANGUAGES').then(function (data) {
         var list = el.querySelector('#langList'); if (!list) return;
+        /* dropdown with every language; picking one = tapping it below */
+        var pick = el.querySelector('#langPick');
+        if (pick) {
+          pick.innerHTML = '<option value="">' + Y.L('— اختار لغة —', '— Choose a language —') + '</option>' +
+            data.languages.map(function (l) {
+              return '<option value="' + l.code + '">' + Y.esc(l.ar) + ' (' + Y.esc(l.en) + ')</option>';
+            }).join('');
+          pick.onchange = function () {
+            if (!pick.value) return;
+            var btn = list.querySelector('[data-code="' + pick.value + '"]');
+            if (btn) { btn.click(); return; }
+            draw(pick.value);
+            var btn2 = list.querySelector('[data-code="' + pick.value + '"]');
+            if (btn2) btn2.click();
+          };
+        }
         function draw(q) {
           var items = data.languages.filter(function (l) {
             return !q || l.ar.indexOf(q) >= 0 || l.en.toLowerCase().indexOf(q.toLowerCase()) >= 0 || l.code === q.toLowerCase();
